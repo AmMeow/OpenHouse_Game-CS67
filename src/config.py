@@ -62,7 +62,7 @@ ELEMENTS = {
     "FIRE": {
         "name_th": "เพลิงเตาผิง",
         "tag": "FIRE",
-        "btn_text": "เพลิงเตาผิง [FIRE]",
+        "btn_text": "เพลิงเตาผิง",
         "color_bgr": (35, 95, 255),
         "color_rgb": (255, 95, 35),
         "max_hp": 100,
@@ -74,7 +74,7 @@ ELEMENTS = {
     "ICE": {
         "name_th": "เหมันต์คริสต์มาส",
         "tag": "ICE",
-        "btn_text": "เหมันต์ [ICE]",
+        "btn_text": "เหมันต์",
         "color_bgr": (255, 215, 50),
         "color_rgb": (50, 215, 255),
         "max_hp": 130,
@@ -86,7 +86,7 @@ ELEMENTS = {
     "THUNDER": {
         "name_th": "สายฟ้าแสงเหนือ",
         "tag": "THUNDER",
-        "btn_text": "สายฟ้า [THUNDER]",
+        "btn_text": "สายฟ้า",
         "color_bgr": (0, 235, 255),
         "color_rgb": (255, 235, 0),
         "max_hp": 85,
@@ -98,7 +98,7 @@ ELEMENTS = {
     "TOXIC": {
         "name_th": "พิษมิสเซิลโท",
         "tag": "TOXIC",
-        "btn_text": "มิสเซิลโท [TOXIC]",
+        "btn_text": "มิสเซิลโท",
         "color_bgr": (70, 235, 95),
         "color_rgb": (95, 235, 70),
         "max_hp": 110,

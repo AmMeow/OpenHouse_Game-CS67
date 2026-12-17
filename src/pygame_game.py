@@ -157,6 +157,16 @@ class PygameDoodleBlade:
                 max_off = max(0, len(self.game.leaderboard.entries) - 5)
                 self.lb_scroll_offset = max(0, min(max_off, self.lb_scroll_offset - event.y))
         elif event.type == pygame.KEYDOWN:
+            # --- Hidden Admin Hotkeys (work from ANY state!) ---
+            if event.key == pygame.K_F1:
+                self.confirm_clear_open = False
+                self.lb_scroll_offset = 0
+                self.game.return_to_title()
+                return True
+            if event.key == pygame.K_F2:
+                self.show_hitboxes = not self.show_hitboxes
+                return True
+
             # Handle Forge Clear Confirmation Dialog keys first
             if self.game.state == STATE_FORGE and self.confirm_clear_open:
                 if event.key in (pygame.K_y, pygame.K_RETURN, pygame.K_KP_ENTER):
@@ -178,12 +188,6 @@ class PygameDoodleBlade:
                     return True
             if event.key == pygame.K_ESCAPE:
                 return False
-            # Toggle Hitbox Debug Overlay with [H] (outside name entry)
-            if event.key == pygame.K_h and not (
-                self.game.state in (STATE_VICTORY, STATE_GAMEOVER) and not self.game.score_submitted
-            ):
-                self.show_hitboxes = not self.show_hitboxes
-                return True
             # Master Volume shortcuts: [-] and [=]/[+] (outside name entry)
             if event.key in (pygame.K_MINUS, pygame.K_KP_MINUS) and not (
                 self.game.state in (STATE_VICTORY, STATE_GAMEOVER) and not self.game.score_submitted
@@ -774,13 +778,13 @@ class PygameDoodleBlade:
 
         # Difficulty Toggle Button (NORMAL vs HARDCORE x1.5)
         is_hc = g.difficulty == "HARDCORE"
-        d_label = "MODE: HARDCORE (SCORE x1.5) [TAB]" if is_hc else "MODE: NORMAL  [TAB]"
+        d_label = "โหมด: ยาก (คะแนน x1.5)" if is_hc else "โหมด: ปกติ"
         d_bg = (185, 28, 28) if is_hc else (30, 58, 138)
-        draw_pixel_button(surf, (cx - 160, 466, 320, 42), d_label, bg_col=d_bg, border_col=RGB_GOLD if is_hc else RGB_CYAN, font_size=16)
+        draw_pixel_button(surf, (cx - 160, 466, 320, 42), d_label, bg_col=d_bg, border_col=RGB_GOLD if is_hc else RGB_CYAN, font_size=18)
 
         # 8-Bit Beveled Start CTA Button
-        draw_pixel_button(surf, (cx - 180, 524, 360, 54), "PRESS [SPACE] TO START!", bg_col=(22, 163, 74), border_col=RGB_GOLD, font_size=22)
-        draw_text(surf, "[V] กล้อง  •  [M] ปิดเสียง  •  [-/+] ปรับเสียง  •  [F] เต็มจอ  •  [H] Hitbox", (cx, 608), size=14, color=RGB_GRAY, align="center")
+        draw_pixel_button(surf, (cx - 180, 524, 360, 54), "เริ่มเกม!", bg_col=(22, 163, 74), border_col=RGB_GOLD, font_size=26)
+        draw_text(surf, "[V] สลับกล้อง  •  [M] ปิดเสียง  •  [-/+] ปรับเสียง  •  [F] เต็มจอ", (cx, 608), size=14, color=RGB_GRAY, align="center")
 
         draw_leaderboard_panel(
             surf,
@@ -842,12 +846,12 @@ class PygameDoodleBlade:
 
         e_bg = (56, 189, 248) if g.eraser_mode else (45, 52, 78)
         e_txt = (10, 14, 24) if g.eraser_mode else RGB_WHITE
-        draw_pixel_button(surf, (ex_btn, ey_btn, ew, eh), "ยางลบ [E]", bg_col=e_bg, border_col=RGB_WHITE if g.eraser_mode else RGB_GOLD, text_col=e_txt, font_size=17)
+        draw_pixel_button(surf, (ex_btn, ey_btn, ew, eh), "ยางลบ", bg_col=e_bg, border_col=RGB_WHITE if g.eraser_mode else RGB_GOLD, text_col=e_txt, font_size=18)
 
         hover_c = bool(g.hand_detected and index_pos and cx_btn <= index_pos[0] <= cx_btn + cw and cy_btn <= index_pos[1] <= cy_btn + ch)
         hover_f = bool(g.hand_detected and index_pos and fx <= index_pos[0] <= fx + fw and fy <= index_pos[1] <= fy + fh)
-        draw_pixel_button(surf, (cx_btn, cy_btn, cw, ch), "ล้าง [CLEAR]", bg_col=(185, 28, 28) if hover_c else (120, 28, 38), border_col=RGB_WHITE, font_size=17)
-        draw_pixel_button(surf, (fx, fy, fw, fh), "เสกอาวุธ [FINISH]", bg_col=(34, 197, 94) if hover_f else (22, 130, 62), border_col=RGB_GOLD, font_size=18)
+        draw_pixel_button(surf, (cx_btn, cy_btn, cw, ch), "ล้างกระดาน", bg_col=(185, 28, 28) if hover_c else (120, 28, 38), border_col=RGB_WHITE, font_size=18)
+        draw_pixel_button(surf, (fx, fy, fw, fh), "เสกอาวุธ", bg_col=(34, 197, 94) if hover_f else (22, 130, 62), border_col=RGB_GOLD, font_size=20)
 
         # Bottom banner
         cur = ELEMENTS[g.current_element]
@@ -863,8 +867,8 @@ class PygameDoodleBlade:
             draw_arcade_panel(surf, (390, 240, 500, 230), bg_rgba=(18, 20, 36, 245), border_col=RGB_RED, corner_col=RGB_GOLD)
             draw_text(surf, "ยืนยันล้างกระดานทั้งหมด?", (640, 294), size=28, color=RGB_GOLD, align="center")
             draw_text(surf, "เส้นที่วาดไว้ทั้งหมดจะถูกลบออก", (640, 336), size=18, color=RGB_WHITE, align="center")
-            draw_pixel_button(surf, (430, 382, 195, 52), "ใช่ ล้างเลย [Y]", bg_col=(185, 28, 28), border_col=RGB_GOLD, font_size=19)
-            draw_pixel_button(surf, (655, 382, 195, 52), "ยกเลิก [N]", bg_col=(55, 65, 95), border_col=RGB_WHITE, font_size=19)
+            draw_pixel_button(surf, (430, 382, 195, 52), "ใช่ ล้างเลย", bg_col=(185, 28, 28), border_col=RGB_GOLD, font_size=20)
+            draw_pixel_button(surf, (655, 382, 195, 52), "ยกเลิก", bg_col=(55, 65, 95), border_col=RGB_WHITE, font_size=20)
 
         # 8-Bit Pixel Crosshair / Eraser Cursor
         if g.hand_detected and index_pos:
@@ -908,8 +912,8 @@ class PygameDoodleBlade:
         # Back & Confirm Buttons
         hover_b = bool(g.hand_detected and index_pos and 390 <= index_pos[0] <= 595 and 572 <= index_pos[1] <= 624)
         hover_c = bool(g.hand_detected and index_pos and 615 <= index_pos[0] <= 890 and 572 <= index_pos[1] <= 624)
-        draw_pixel_button(surf, (390, 572, 205, 52), "วาดใหม่ [BACK]", bg_col=(185, 28, 28) if hover_b else (120, 28, 38), border_col=RGB_WHITE, font_size=18)
-        draw_pixel_button(surf, (615, 572, 275, 52), "ยืนยันจุดจับ [SPACE]", bg_col=(34, 197, 94) if hover_c else (22, 138, 66), border_col=RGB_GOLD, font_size=19)
+        draw_pixel_button(surf, (390, 572, 205, 52), "วาดใหม่", bg_col=(185, 28, 28) if hover_b else (120, 28, 38), border_col=RGB_WHITE, font_size=20)
+        draw_pixel_button(surf, (615, 572, 275, 52), "ยืนยันจุดจับ", bg_col=(34, 197, 94) if hover_c else (22, 138, 66), border_col=RGB_GOLD, font_size=20)
 
         if g.hand_detected and index_pos:
             px, py = int(index_pos[0]), int(index_pos[1])
@@ -1180,7 +1184,6 @@ class PygameDoodleBlade:
             if len(g.slash_trail) >= 2:
                 prev = g.slash_trail[-2]
                 pygame.draw.line(surf, RGB_GOLD, (int(prev[0]), int(prev[1])), (hx, hy), 2)
-        draw_text(surf, "[H] HITBOX DEBUG: ON", (22, 62), size=14, color=RGB_GREEN)
 
     def _save_weapon_thumbnail(self):
         """Save player's drawn 8-bit weapon PNG into data/gallery/ for End Screen & Leaderboard."""
@@ -1244,7 +1247,7 @@ class PygameDoodleBlade:
 
         cd_num = max(1, int(math.ceil(g.photo_countdown)))
         draw_text(surf, str(cd_num), (640, 340), size=96, color=RGB_GOLD, align="center")
-        draw_pixel_button(surf, (500, 624, 280, 52), "ถ่ายเลย! [SPACE]", bg_col=(22, 163, 74), border_col=RGB_GOLD, font_size=22)
+        draw_pixel_button(surf, (500, 624, 280, 52), "ถ่ายเลย!", bg_col=(22, 163, 74), border_col=RGB_GOLD, font_size=24)
 
     def _render_end_screen(self, surf):
         g = self.game
@@ -1298,7 +1301,7 @@ class PygameDoodleBlade:
             draw_text(surf, "[BACKSPACE] ลบ   •   [ENTER] บันทึกพร้อมรูปเข้า TOP 5", (cx, 558), size=15, color=RGB_GRAY, align="center")
         else:
             draw_text(surf, f"บันทึกสถิติแล้ว! อันดับที่ #{g.last_submitted_pos}", (cx, 476), size=23, color=RGB_GREEN, align="center")
-            draw_pixel_button(surf, (cx - 180, 524, 360, 54), "กลับหน้าแรก [SPACE]", bg_col=(22, 163, 74), border_col=RGB_GOLD, font_size=22)
+            draw_pixel_button(surf, (cx - 180, 524, 360, 54), "กลับหน้าแรก", bg_col=(22, 163, 74), border_col=RGB_GOLD, font_size=24)
 
         draw_leaderboard_panel(
             surf,
