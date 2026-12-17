@@ -35,6 +35,7 @@ from src.config import (
     RGB_PURPLE,
 )
 from src.assets import AssetManager
+from src.audio import MusicManager
 from src.game import DoodleBladeGame
 from src.leaderboard import DEFAULT_SCORES_PATH
 from src.tracking.base import TrackingFrame
@@ -78,6 +79,8 @@ class PygameDoodleBlade:
         self.assets.load()
 
         self.game = DoodleBladeGame(sound_enabled=sound_enabled, leaderboard_path=leaderboard_path)
+        self.music = MusicManager(enabled=(sound_enabled and not headless))
+        self.music.play_track("bgm_menu")
         # bg_mode: 0 = Clear Camera Only (Default, crisp like original), 1 = Camera + Soft Winter Scene, 2 = Winter Scene Only
         self.bg_mode = 0
         self._cached_weapon_ref = None
@@ -115,6 +118,12 @@ class PygameDoodleBlade:
         elif event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
                 return False
+            # Toggle BGM mute with [M] (outside name entry)
+            if event.key == pygame.K_m and not (
+                self.game.state in (STATE_VICTORY, STATE_GAMEOVER) and not self.game.score_submitted
+            ):
+                self.music.toggle_mute()
+                return True
             # Cycle background camera mode with [V] (outside name entry)
             if event.key == pygame.K_v and not (
                 self.game.state in (STATE_VICTORY, STATE_GAMEOVER) and not self.game.score_submitted
@@ -166,6 +175,12 @@ class PygameDoodleBlade:
                 alive_ft.append(ft)
         g.floating_texts = alive_ft
         g.thunder_bolts = [(pts, exp) for (pts, exp) in g.thunder_bolts if now < exp]
+
+        # Auto-switch BGM track based on current state & boss stage
+        if g.state == STATE_BATTLE:
+            self.music.play_track("bgm_boss2" if g.boss.form == 2 else "bgm_boss1")
+        else:
+            self.music.play_track("bgm_menu")
 
         # --- Render to Pygame Surface ---
         surf = self.canvas
@@ -395,7 +410,7 @@ class PygameDoodleBlade:
         pygame.draw.rect(surf, (22, 163, 74), (cx - 175, 526, 350, 52), border_radius=6)
         pygame.draw.rect(surf, (134, 239, 172), (cx - 175, 526, 350, 52), width=3, border_radius=6)
         draw_text(surf, "กด [SPACEBAR] เริ่มเกม!", (cx, 552), size=24, color=RGB_WHITE, align="center")
-        draw_text(surf, "[V] เปิด/ปิดกล้องพื้นหลัง  •  รองรับทั้งกล้องจับมือและเมาส์", (cx, 608), size=15, color=RGB_GRAY, align="center")
+        draw_text(surf, "[V] สลับพื้นหลังกล้อง  •  [M] เปิด/ปิดเพลง 8-bit BGM", (cx, 608), size=15, color=RGB_GRAY, align="center")
 
         draw_leaderboard_panel(surf, (770, 76, 462, 568), self.game.leaderboard.get_top(5))
 

@@ -102,3 +102,11 @@
 - **การทดสอบ (Visual QA Loop รอบที่ 4):**
   - Unit Tests ผ่าน **9/9**
   - รัน Pygame-CE Headless Visual QA (`SDL_VIDEODRIVER=dummy`) และเปิดตรวจภาพทั้ง 4 ฉากสำคัญ (`TITLE`, `BATTLE Stage 1`, `BATTLE Stage 2`, `VICTORY`) → **ผ่าน 100% (0 บั๊ก)**
+
+---
+
+## ช่วงที่ 7: แต่งเพลง 8-bit คริสต์มาส 4 แชนแนลใน Python + ระบบสลับเพลงอัตโนมัติ
+- **สิ่งที่เพิ่ม:**
+  - `scripts/generate_chiptune_bgm.py` — ตัวสังเคราะห์เพลง 8-bit 4 แชนแนลสไตล์ NES (Pulse Lead + Arpeggio + Triangle Bass + Noise กลอง/กระดิ่งเลื่อนหิมะ)
+  - สร้างไฟล์เพลงจริง 3 เพลงใน `assets/audio/`: `bgm_menu.wav` (132 BPM), `bgm_boss1.wav` (156 BPM Dark Santa), `bgm_boss2.wav` (176 BPM Krampus Overlord)
+  - เพิ่ม `MusicManager` ใน `src/audio.py` เล่นเพลงวนลูปผ่าน `pygame.mixer.music` เปลี่ยนเพลงอัตโนมัติตามด่าน (เมนู → ร่าง 1 → ร่าง 2) พร้อมปุ่ม `[M]` ปิด/เปิดเสียงเพลง และรองรับการนำไฟล์ `.mp3`/`.ogg`/`.wav` อื่นมาวางทับได้ทันที
