@@ -78,18 +78,18 @@ class PygameDoodleBlade:
         self.assets.load()
 
         self.game = DoodleBladeGame(sound_enabled=sound_enabled, leaderboard_path=leaderboard_path)
-        # bg_mode: 0 = Clear Camera + Soft Winter Scene, 1 = Clear Camera Only, 2 = Pixel Winter Scene Only
+        # bg_mode: 0 = Clear Camera Only (Default, crisp like original), 1 = Camera + Soft Winter Scene, 2 = Winter Scene Only
         self.bg_mode = 0
         self._cached_weapon_ref = None
         self._weapon_surface = None
         bg = self.assets.get("bg")
         if bg is not None:
             self._soft_bg = bg.copy()
-            self._soft_bg.set_alpha(95)
+            self._soft_bg.set_alpha(80)
         else:
             self._soft_bg = None
         self._dim_overlay = pygame.Surface((CANVAS_WIDTH, CANVAS_HEIGHT), pygame.SRCALPHA)
-        self._dim_overlay.fill((12, 14, 24, 90))
+        self._dim_overlay.fill((16, 14, 24, 115))
 
     def _ensure_weapon_surface(self):
         w = self.game.custom_weapon
@@ -172,13 +172,13 @@ class PygameDoodleBlade:
         bg_surf = self.assets.get("bg")
 
         if raw_bgr_frame is not None and self.bg_mode in (0, 1):
-            # Clear, bright webcam feed (just like the original!) so player sees their hand clearly
+            # Crisp, clear webcam feed (just like the original!)
             cam_resized = cv2.resize(raw_bgr_frame, (CANVAS_WIDTH, CANVAS_HEIGHT))
             surf.blit(bgr_to_pygame_surface(cam_resized, alpha=255), (0, 0))
-            if self.bg_mode == 0 and self._soft_bg is not None:
-                surf.blit(self._soft_bg, (0, 0))
-            else:
+            if self.bg_mode == 0:
                 surf.blit(self._dim_overlay, (0, 0))
+            elif self._soft_bg is not None:
+                surf.blit(self._soft_bg, (0, 0))
         elif bg_surf is not None:
             surf.blit(bg_surf, (0, 0))
             surf.blit(self._dim_overlay, (0, 0))
