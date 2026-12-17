@@ -293,8 +293,8 @@ def draw_leaderboard_panel(
     if scrollable and total_n > 5:
         ctrl_y = y + h - 62
         # Up & Down 8-bit scroll buttons
-        draw_pixel_button(surface, (x + 24, ctrl_y, 92, 36), "▲ ขึ้น", bg_col=(45, 55, 85) if off > 0 else (24, 28, 42), border_col=RGB_GOLD if off > 0 else RGB_GRAY, font_size=15)
-        draw_pixel_button(surface, (x + w - 116, ctrl_y, 92, 36), "▼ ลง", bg_col=(45, 55, 85) if off < max_off else (24, 28, 42), border_col=RGB_GOLD if off < max_off else RGB_GRAY, font_size=15)
+        draw_pixel_button(surface, (x + 24, ctrl_y, 92, 36), "<< ขึ้น", bg_col=(45, 55, 85) if off > 0 else (24, 28, 42), border_col=RGB_GOLD if off > 0 else RGB_GRAY, font_size=15)
+        draw_pixel_button(surface, (x + w - 116, ctrl_y, 92, 36), "ลง >>", bg_col=(45, 55, 85) if off < max_off else (24, 28, 42), border_col=RGB_GOLD if off < max_off else RGB_GRAY, font_size=15)
         draw_text(surface, f"อันดับ {off + 1}-{min(total_n, off + 5)} / {total_n}", (cx, ctrl_y + 18), size=15, color=RGB_CYAN, align="center")
     elif show_extra:
         div_y = y + 112 + 5 * row_step + 4
