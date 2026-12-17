@@ -1,4 +1,4 @@
-"""Native Pygame-CE UI helpers with crisp Thai typography and Christmas Arcade styling."""
+"""Authentic 8-Bit Retro NES/Arcade UI helpers for Pygame-CE (zero rounded corners)."""
 
 import os
 import pygame
@@ -41,43 +41,108 @@ def get_pg_font(size: int) -> pygame.font.Font:
 
 
 def draw_text(surface, text, pos, size=22, color=RGB_WHITE, align="topleft", shadow=True):
+    """Crisp non-antialiased 8-bit pixel text with hard 2px black drop-shadow."""
     font = get_pg_font(size)
-    txt_surf = font.render(str(text), True, color)
+    txt_surf = font.render(str(text), False, color)
     rect = txt_surf.get_rect(**{align: (int(pos[0]), int(pos[1]))})
     if shadow:
-        sh_surf = font.render(str(text), True, (8, 8, 14))
+        sh_surf = font.render(str(text), False, (8, 6, 14))
         surface.blit(sh_surf, (rect.x + 2, rect.y + 2))
     surface.blit(txt_surf, rect)
     return rect
 
 
-def draw_arcade_panel(surface, rect_tuple, bg_rgba=(18, 22, 38, 224), border_col=(255, 209, 102), corner_col=(230, 57, 70), corner_len=20):
+def draw_arcade_panel(
+    surface,
+    rect_tuple,
+    bg_rgba=(14, 16, 30, 228),
+    border_col=(255, 209, 102),
+    corner_col=(230, 57, 70),
+    corner_len=14,
+):
+    """Chunky 8-bit NES/RPG stepped pixel dialog box with hard drop-shadow and pixel corner studs."""
     x, y, w, h = rect_tuple
+    p = 4  # 4px pixel-step unit
+
+    # Hard 8-bit black shadow offset
+    sh = pygame.Surface((w, h), pygame.SRCALPHA)
+    sh.fill((4, 4, 10, 175))
+    surface.blit(sh, (x + p, y + p))
+
+    # Main translucent pixel box (stepped corners)
     panel = pygame.Surface((w, h), pygame.SRCALPHA)
-    pygame.draw.rect(panel, bg_rgba, (0, 0, w, h), border_radius=6)
+    pygame.draw.rect(panel, bg_rgba, (p, 0, w - 2 * p, h))
+    pygame.draw.rect(panel, bg_rgba, (0, p, w, h - 2 * p))
     surface.blit(panel, (x, y))
-    pygame.draw.rect(surface, border_col, (x, y, w, h), width=2, border_radius=6)
 
-    # Festive corner brackets
-    c = corner_col
-    L = corner_len
-    pygame.draw.line(surface, c, (x - 2, y - 2), (x - 2 + L, y - 2), 3)
-    pygame.draw.line(surface, c, (x - 2, y - 2), (x - 2, y - 2 + L), 3)
-    pygame.draw.line(surface, c, (x + w + 1, y - 2), (x + w + 1 - L, y - 2), 3)
-    pygame.draw.line(surface, c, (x + w + 1, y - 2), (x + w + 1, y - 2 + L), 3)
-    pygame.draw.line(surface, c, (x - 2, y + h + 1), (x - 2 + L, y + h + 1), 3)
-    pygame.draw.line(surface, c, (x - 2, y + h + 1), (x - 2, y + h + 1 - L), 3)
-    pygame.draw.line(surface, c, (x + w + 1, y + h + 1), (x + w + 1 - L, y + h + 1), 3)
-    pygame.draw.line(surface, c, (x + w + 1, y + h + 1), (x + w + 1, y + h + 1 - L), 3)
+    # Outer crisp 4px stepped border
+    pygame.draw.rect(surface, border_col, (x + p, y, w - 2 * p, p))
+    pygame.draw.rect(surface, border_col, (x + p, y + h - p, w - 2 * p, p))
+    pygame.draw.rect(surface, border_col, (x, y + p, p, h - 2 * p))
+    pygame.draw.rect(surface, border_col, (x + w - p, y + p, p, h - 2 * p))
+
+    # Inner highlight pixel line
+    inner_col = (min(255, border_col[0] // 2 + 40), min(255, border_col[1] // 2 + 40), min(255, border_col[2] // 2 + 40))
+    pygame.draw.rect(surface, inner_col, (x + p * 2, y + p * 2, w - p * 4, h - p * 4), width=2)
+
+    # Chunky 8x8 pixel corner studs
+    stud = 8
+    for sx, sy in ((x, y), (x + w - stud, y), (x, y + h - stud), (x + w - stud, y + h - stud)):
+        pygame.draw.rect(surface, corner_col, (sx, sy, stud, stud))
+        pygame.draw.rect(surface, RGB_WHITE, (sx + 2, sy + 2, 2, 2))
 
 
-def draw_bar(surface, rect_tuple, ratio, fill_col, border_col=(255, 209, 102), bg_col=(12, 14, 24)):
+def draw_pixel_button(surface, rect_tuple, label, bg_col=(22, 163, 74), border_col=(255, 209, 102), text_col=RGB_WHITE, font_size=22):
+    """Chunky 8-bit beveled arcade button."""
     x, y, w, h = rect_tuple
-    pygame.draw.rect(surface, bg_col, (x, y, w, h), border_radius=4)
-    fill_w = max(0, int(w * max(0.0, min(1.0, ratio))))
-    if fill_w > 0:
-        pygame.draw.rect(surface, fill_col, (x, y, fill_w, h), border_radius=4)
-    pygame.draw.rect(surface, border_col, (x, y, w, h), width=2, border_radius=4)
+    pygame.draw.rect(surface, (6, 6, 12), (x + 4, y + 4, w, h))
+    pygame.draw.rect(surface, bg_col, (x, y, w, h))
+    # Top/left bright pixel bevel
+    hi = (min(255, bg_col[0] + 55), min(255, bg_col[1] + 55), min(255, bg_col[2] + 55))
+    lo = (max(0, bg_col[0] - 50), max(0, bg_col[1] - 50), max(0, bg_col[2] - 50))
+    pygame.draw.rect(surface, hi, (x, y, w, 4))
+    pygame.draw.rect(surface, hi, (x, y, 4, h))
+    pygame.draw.rect(surface, lo, (x, y + h - 4, w, 4))
+    pygame.draw.rect(surface, lo, (x + w - 4, y, 4, h))
+    pygame.draw.rect(surface, border_col, (x, y, w, h), width=3)
+    draw_text(surface, label, (x + w // 2, y + h // 2), size=font_size, color=text_col, align="center")
+
+
+def draw_bar(surface, rect_tuple, ratio, fill_col, border_col=(255, 209, 102), bg_col=(10, 10, 18), segmented=True):
+    """Authentic 8-bit segmented block HP bar (Mega Man / NES Arcade style)."""
+    x, y, w, h = rect_tuple
+    pygame.draw.rect(surface, (4, 4, 10), (x + 3, y + 3, w, h))
+    pygame.draw.rect(surface, bg_col, (x, y, w, h))
+
+    clamped = max(0.0, min(1.0, ratio))
+    inner_x, inner_y = x + 3, y + 3
+    inner_w, inner_h = max(0, w - 6), max(2, h - 6)
+
+    if segmented and inner_w >= 40 and inner_h >= 8:
+        seg_w = 14 if inner_w > 400 else 10
+        gap = 3
+        step = seg_w + gap
+        total_segs = max(1, (inner_w + gap) // step)
+        filled_segs = int(round(total_segs * clamped))
+        if clamped > 0 and filled_segs == 0:
+            filled_segs = 1
+        hi_col = (min(255, fill_col[0] + 65), min(255, fill_col[1] + 65), min(255, fill_col[2] + 65))
+        for i in range(total_segs):
+            bx = inner_x + i * step
+            bw = min(seg_w, inner_x + inner_w - bx)
+            if bw <= 0:
+                break
+            if i < filled_segs:
+                pygame.draw.rect(surface, fill_col, (bx, inner_y, bw, inner_h))
+                pygame.draw.rect(surface, hi_col, (bx, inner_y, bw, max(2, inner_h // 4)))
+            else:
+                pygame.draw.rect(surface, (24, 24, 38), (bx, inner_y, bw, inner_h))
+    else:
+        fill_w = int(inner_w * clamped)
+        if fill_w > 0:
+            pygame.draw.rect(surface, fill_col, (inner_x, inner_y, fill_w, inner_h))
+
+    pygame.draw.rect(surface, border_col, (x, y, w, h), width=3)
 
 
 def format_mmss(sec: float) -> str:
@@ -88,29 +153,29 @@ def format_mmss(sec: float) -> str:
 def draw_leaderboard_panel(surface, rect_tuple, entries, highlight_entry=None):
     x, y, w, h = rect_tuple
     cx = x + w // 2
-    draw_text(surface, "TOP 5 LEADERBOARD", (cx, y + 36), size=26, color=RGB_GOLD, align="center")
-    draw_text(surface, "สถิติคะแนนสูงสุดประจำบูธ", (cx, y + 68), size=16, color=RGB_CYAN, align="center")
+    draw_text(surface, "TOP 5 HIGH SCORES", (cx, y + 36), size=25, color=RGB_GOLD, align="center")
+    draw_text(surface, "สถิติคะแนนสูงสุดประจำบูธ", (cx, y + 66), size=16, color=RGB_CYAN, align="center")
 
     if not entries:
-        draw_text(surface, "ยังไม่มีสถิติผู้เล่น", (cx, y + h // 2 - 14), size=22, color=RGB_GRAY, align="center")
-        draw_text(surface, "มาเป็นคนแรกที่ทำลายสถิติกันเลย!", (cx, y + h // 2 + 22), size=17, color=RGB_WHITE, align="center")
+        draw_text(surface, "NO SCORES YET", (cx, y + h // 2 - 14), size=22, color=RGB_GRAY, align="center")
+        draw_text(surface, "มาเป็นคนแรกที่ทำลายสถิติ!", (cx, y + h // 2 + 22), size=17, color=RGB_WHITE, align="center")
         return
 
-    hy = y + 102
+    hy = y + 100
     draw_text(surface, "RANK", (x + 26, hy), size=14, color=RGB_GRAY)
     draw_text(surface, "PLAYER", (x + 112, hy), size=14, color=RGB_GRAY)
     draw_text(surface, "SCORE", (x + w - 26, hy), size=14, color=RGB_GRAY, align="topright")
 
     for idx, entry in enumerate(entries[:5]):
-        ry = y + 132 + idx * 74
+        ry = y + 130 + idx * 74
         is_me = highlight_entry is not None and entry is highlight_entry
-        row_bg = (22, 95, 48, 175) if is_me else (12, 16, 28, 195)
-        row_border = (74, 222, 128) if is_me else ((255, 209, 102) if idx == 0 else (55, 65, 95))
+        row_bg = (18, 86, 42, 200) if is_me else (10, 12, 24, 215)
+        row_border = (74, 222, 128) if is_me else ((255, 209, 102) if idx == 0 else (58, 68, 98))
 
         row_surf = pygame.Surface((w - 40, 62), pygame.SRCALPHA)
-        pygame.draw.rect(row_surf, row_bg, (0, 0, w - 40, 62), border_radius=5)
+        row_surf.fill(row_bg)
         surface.blit(row_surf, (x + 20, ry))
-        pygame.draw.rect(surface, row_border, (x + 20, ry, w - 40, 62), width=2, border_radius=5)
+        pygame.draw.rect(surface, row_border, (x + 20, ry, w - 40, 62), width=3)
 
         row_col = RGB_GREEN if is_me else (RGB_GOLD if idx == 0 else RGB_WHITE)
         r_str = entry.get("rank", "C")

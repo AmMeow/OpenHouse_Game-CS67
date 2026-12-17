@@ -39,3 +39,8 @@
 - **Renderer:** `pygame-ce 2.5.8` (Headless `SDL_VIDEODRIVER=dummy`)
 - **Screenshots Inspected:** `01_title.png`, `04_battle_stage1.png`, `06_battle_stage2.png`, `07b_victory_submitted.png`
 - **Result:** **PASS (0 Visual Defects)** — Zero-hop single-process architecture with native Pygame Thai typography, crisp transparent Pixel Art sprites (`santa_stage1.png`, `santa_stage2.png`, `ornament_bomb.png`, `cursed_orb.png`, `gift_meteor.png`, `bg_winter_night.png`), and clean TOP 5 Leaderboard UI.
+
+### Run #5 (2026-12-18) — Full 8-Bit Retro UI, Bosses, Attack VFX & Victory BGM
+- **Unit Tests:** 9/9 PASSED
+- **Screenshots Inspected:** `01_title.png`, `04_battle_stage1.png`, `06_battle_stage2.png`, `07b_victory_submitted.png`
+- **Result:** **PASS (0 Visual Defects)** — Cohesive 8-bit NES visual language across stepped pixel panels, segmented HP bars, 64x64 quantized Santa bosses, 8-bit pixelated drawn weapon, chunky pixel slash/thunder/laser/octagon-barrier VFX, and 4 full-length 8-bit BGM tracks (`bgm_menu`, `bgm_boss1`, `bgm_boss2`, `bgm_victory`).

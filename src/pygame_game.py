@@ -43,16 +43,24 @@ from src.ui.pygame_ui import (
     RANK_COLORS,
     draw_text,
     draw_arcade_panel,
+    draw_pixel_button,
     draw_bar,
     draw_leaderboard_panel,
     format_mmss,
 )
 
 
-def bgra_to_pygame_surface(bgra: np.ndarray) -> pygame.Surface:
+def bgra_to_pygame_surface(bgra: np.ndarray, pixel_block: int = 5) -> pygame.Surface:
+    """Convert BGRA weapon sprite to authentic chunky 8-bit pixel-art Pygame surface."""
     rgba = cv2.cvtColor(bgra, cv2.COLOR_BGRA2RGBA)
     h, w = rgba.shape[:2]
-    return pygame.image.frombuffer(rgba.tobytes(), (w, h), "RGBA").convert_alpha()
+    # Pixelate drawn weapon onto crisp 8-bit grid with hard 1-bit alpha!
+    gw = max(8, w // pixel_block)
+    gh = max(8, h // pixel_block)
+    small = cv2.resize(rgba, (gw, gh), interpolation=cv2.INTER_NEAREST)
+    small[:, :, 3] = np.where(small[:, :, 3] > 90, 255, 0).astype(np.uint8)
+    pix = cv2.resize(small, (w, h), interpolation=cv2.INTER_NEAREST)
+    return pygame.image.frombuffer(pix.tobytes(), (w, h), "RGBA").convert_alpha()
 
 
 def bgr_to_pygame_surface(bgr: np.ndarray, alpha: int = 255) -> pygame.Surface:
@@ -179,6 +187,8 @@ class PygameDoodleBlade:
         # Auto-switch BGM track based on current state & boss stage
         if g.state == STATE_BATTLE:
             self.music.play_track("bgm_boss2" if g.boss.form == 2 else "bgm_boss1")
+        elif g.state == STATE_VICTORY:
+            self.music.play_track("bgm_victory")
         else:
             self.music.play_track("bgm_menu")
 
@@ -406,10 +416,8 @@ class PygameDoodleBlade:
         for i, line in enumerate(tips):
             draw_text(surf, line, (96, 392 + i * 38), size=19, color=RGB_WHITE)
 
-        # Glowing Start CTA
-        pygame.draw.rect(surf, (22, 163, 74), (cx - 175, 526, 350, 52), border_radius=6)
-        pygame.draw.rect(surf, (134, 239, 172), (cx - 175, 526, 350, 52), width=3, border_radius=6)
-        draw_text(surf, "กด [SPACEBAR] เริ่มเกม!", (cx, 552), size=24, color=RGB_WHITE, align="center")
+        # 8-Bit Beveled Start CTA Button
+        draw_pixel_button(surf, (cx - 180, 524, 360, 54), "PRESS [SPACE] TO START!", bg_col=(22, 163, 74), border_col=RGB_GOLD, font_size=22)
         draw_text(surf, "[V] สลับพื้นหลังกล้อง  •  [M] เปิด/ปิดเพลง 8-bit BGM", (cx, 608), size=15, color=RGB_GRAY, align="center")
 
         draw_leaderboard_panel(surf, (770, 76, 462, 568), self.game.leaderboard.get_top(5))
@@ -443,13 +451,11 @@ class PygameDoodleBlade:
         draw_surf.set_colorkey((0, 0, 0))
         surf.blit(draw_surf, (0, 0))
 
-        # Finish button
-        fw, fh = 220, 50
+        # 8-Bit Finish button
+        fw, fh = 224, 52
         fx, fy = gx + gw - fw - 18, gy + gh - fh - 18
         hover = bool(g.hand_detected and index_pos and fx <= index_pos[0] <= fx + fw and fy <= index_pos[1] <= fy + fh)
-        pygame.draw.rect(surf, (34, 197, 94) if hover else (22, 130, 62), (fx, fy, fw, fh), border_radius=6)
-        pygame.draw.rect(surf, RGB_GOLD, (fx, fy, fw, fh), width=2, border_radius=6)
-        draw_text(surf, "เสกอาวุธ [FINISH]", (fx + fw // 2, fy + fh // 2), size=18, color=RGB_WHITE, align="center")
+        draw_pixel_button(surf, (fx, fy, fw, fh), "เสกอาวุธ [FINISH]", bg_col=(34, 197, 94) if hover else (22, 130, 62), border_col=RGB_GOLD, font_size=18)
 
         # Bottom banner
         cur = ELEMENTS[g.current_element]
@@ -457,10 +463,12 @@ class PygameDoodleBlade:
         draw_text(surf, f"[{cur['tag']}] {cur['name_th']}  |  {cur['desc']}", (CANVAS_WIDTH // 2, 628), size=18, color=cur["color_rgb"], align="center")
         draw_text(surf, "จีบนิ้ว = วาดอาวุธ   |   [1-4] เปลี่ยนธาตุ   |   [C] ล้าง   |   [SPACE] เสกอาวุธ", (CANVAS_WIDTH // 2, 668), size=17, color=RGB_GOLD, align="center")
 
+        # 8-Bit Pixel Crosshair Cursor
         if g.hand_detected and index_pos:
             col = cur["color_rgb"]
-            pygame.draw.circle(surf, col, index_pos, 15, 2)
-            pygame.draw.circle(surf, RGB_WHITE if is_pinching else col, index_pos, 6)
+            px, py = int(index_pos[0]), int(index_pos[1])
+            pygame.draw.rect(surf, col, (px - 14, py - 14, 28, 28), width=3)
+            pygame.draw.rect(surf, RGB_WHITE if is_pinching else col, (px - 5, py - 5, 10, 10))
 
     def _render_awaken(self, surf):
         g = self.game
@@ -469,8 +477,8 @@ class PygameDoodleBlade:
         draw_text(surf, "WEAPON AWAKENED!", (640, 68), size=36, color=RGB_GOLD, align="center")
         draw_text(surf, g.custom_weapon.name, (640, 118), size=28, color=el["color_rgb"], align="center")
 
-        pygame.draw.circle(surf, (24, 28, 46), (640, 345), 175)
-        pygame.draw.circle(surf, el["color_rgb"], (640, 345), 175, 4)
+        # 8-Bit Stepped Awaken Pedestal Box
+        draw_arcade_panel(surf, (465, 170, 350, 350), bg_rgba=(18, 22, 38, 225), border_col=el["color_rgb"], corner_col=RGB_GOLD)
         if self._weapon_surface is not None:
             rot = pygame.transform.rotate(self._weapon_surface, g.state_elapsed * 110.0)
             surf.blit(rot, rot.get_rect(center=(640, 345)))
@@ -486,19 +494,44 @@ class PygameDoodleBlade:
         b = g.boss
         self._ensure_weapon_surface()
 
-        # Lasers
+        # --- 8-Bit North Star Laser Beams ---
         for lx in b.laser_targets:
+            ilx = int(lx)
             if b.laser_state == "CHARGING":
-                col = (239, 68, 68) if math.sin(now * 24) > 0 else (251, 146, 60)
-                pygame.draw.line(surf, col, (int(b.cx), int(b.cy)), (int(lx), CANVAS_HEIGHT), 3)
-                pygame.draw.rect(surf, col, (int(lx) - b.laser_beam_w // 2, CANVAS_HEIGHT - 115, b.laser_beam_w, 115), 2)
+                blink = math.sin(now * 26) > 0
+                col = (239, 68, 68) if blink else (255, 209, 102)
+                # Stepped 8-bit dashed laser sight blocks
+                steps = 22
+                for s_i in range(steps):
+                    t_lerp = s_i / float(steps)
+                    bx = int(b.cx + (ilx - b.cx) * t_lerp)
+                    by = int(b.cy + (CANVAS_HEIGHT - b.cy) * t_lerp)
+                    if (s_i + int(now * 16)) % 2 == 0:
+                        pygame.draw.rect(surf, col, (bx - 4, by - 4, 8, 8))
+                # 8-bit pixel danger box at bottom
+                pygame.draw.rect(surf, col, (ilx - b.laser_beam_w // 2, CANVAS_HEIGHT - 116, b.laser_beam_w, 116), width=4)
+                pygame.draw.rect(surf, RGB_WHITE, (ilx - 6, CANVAS_HEIGHT - 64, 12, 12))
             elif b.laser_state == "FIRING":
-                beam = pygame.Surface((b.laser_beam_w, CANVAS_HEIGHT), pygame.SRCALPHA)
-                beam.fill((56, 189, 248, 195))
-                surf.blit(beam, (int(lx) - b.laser_beam_w // 2, 0))
-                pygame.draw.rect(surf, RGB_WHITE, (int(lx) - 16, 0, 32, CANVAS_HEIGHT))
+                bw = b.laser_beam_w
+                # Multi-layered 8-bit pixel striped energy beam
+                beam_outer = pygame.Surface((bw, CANVAS_HEIGHT), pygame.SRCALPHA)
+                beam_outer.fill((14, 165, 233, 185))
+                surf.blit(beam_outer, (ilx - bw // 2, 0))
+                # Stepped cyan pixel edge blocks
+                scroll = int(now * 260) % 24
+                for by in range(-24 + scroll, CANVAS_HEIGHT, 24):
+                    pygame.draw.rect(surf, (103, 232, 249), (ilx - bw // 2, by, 12, 12))
+                    pygame.draw.rect(surf, (103, 232, 249), (ilx + bw // 2 - 12, by + 12, 12, 12))
+                # Pulsing white pixel core
+                core_w = 24 if int(now * 30) % 2 == 0 else 36
+                pygame.draw.rect(surf, RGB_WHITE, (ilx - core_w // 2, 0, core_w, CANVAS_HEIGHT))
+                # Pixel ground impact sparks
+                for sp in range(-3, 4):
+                    sx = ilx + sp * 20 + random.randint(-4, 4)
+                    sy = CANVAS_HEIGHT - random.randint(12, 34)
+                    pygame.draw.rect(surf, RGB_WHITE if sp % 2 == 0 else RGB_CYAN, (sx, sy, 8, 8))
 
-        # Pixel Art Santa Boss Sprite!
+        # Pixel Art Santa Boss Sprite (True 8-bit!)
         key = "santa1" if b.form == 1 else "santa2"
         if b.hurt_timer > 0:
             key += "_hurt"
@@ -506,12 +539,20 @@ class PygameDoodleBlade:
         if boss_surf is not None:
             surf.blit(boss_surf, boss_surf.get_rect(center=(int(b.cx), int(b.cy))))
         else:
-            pygame.draw.circle(surf, (220, 38, 38), (int(b.cx), int(b.cy)), 85)
+            pygame.draw.rect(surf, (220, 38, 38), (int(b.cx) - 70, int(b.cy) - 70, 140, 140))
 
-        # Boss Frost Barrier
+        # --- 8-Bit Octagon Frost Barrier ---
         if b.shield_active:
             sr = b.hitbox_radius + 36 + int(math.sin(now * 6.0) * 6)
-            pygame.draw.circle(surf, RGB_CYAN, (int(b.cx), int(b.cy)), sr, 4)
+            oct_pts = []
+            for k_i in range(8):
+                ang = k_i * (math.pi / 4.0) + now * 0.6
+                ox = int(b.cx + math.cos(ang) * sr)
+                oy = int(b.cy + math.sin(ang) * sr)
+                oct_pts.append((ox, oy))
+                pygame.draw.rect(surf, RGB_WHITE, (ox - 5, oy - 5, 10, 10))
+                pygame.draw.rect(surf, RGB_CYAN, (ox - 3, oy - 3, 6, 6))
+            pygame.draw.polygon(surf, RGB_CYAN, oct_pts, width=4)
 
         # Pixel Art Projectiles!
         for p in b.projectiles:
@@ -524,20 +565,37 @@ class PygameDoodleBlade:
             if psurf is not None:
                 surf.blit(psurf, psurf.get_rect(center=(int(p.x), int(p.y))))
             else:
-                pygame.draw.circle(surf, (239, 68, 68), (int(p.x), int(p.y)), p.radius)
+                pygame.draw.rect(surf, (239, 68, 68), (int(p.x) - 12, int(p.y) - 12, 24, 24))
 
-        # Thunder Smite Bolts
+        # --- 8-Bit Chunky Pixel Thunder Smite Bolts ---
         for pts, _ in g.thunder_bolts:
-            if len(pts) >= 2:
-                pygame.draw.lines(surf, RGB_YELLOW, False, pts, 5)
-                pygame.draw.lines(surf, RGB_WHITE, False, pts, 2)
+            for bi in range(len(pts) - 1):
+                x0, y0 = pts[bi]
+                x1, y1 = pts[bi + 1]
+                for st in range(6):
+                    t_s = st / 6.0
+                    lx_p = int(x0 + (x1 - x0) * t_s)
+                    ly_p = int(y0 + (y1 - y0) * t_s)
+                    pygame.draw.rect(surf, RGB_YELLOW, (lx_p - 6, ly_p - 6, 12, 12))
+                    pygame.draw.rect(surf, RGB_WHITE, (lx_p - 3, ly_p - 3, 6, 6))
 
-        # Slash Trail & Player Weapon
+        # --- 8-Bit Pixel Slash Trail & Player Weapon ---
         if g.hand_detected and index_pos:
             el_rgb = g.custom_weapon.element_data["color_rgb"]
             if len(g.slash_trail) > 1:
                 for i in range(1, len(g.slash_trail)):
-                    pygame.draw.line(surf, el_rgb, g.slash_trail[i - 1], g.slash_trail[i], max(2, i * 2))
+                    x0, y0 = g.slash_trail[i - 1]
+                    x1, y1 = g.slash_trail[i]
+                    blk = 4 + i * 2
+                    for st in range(4):
+                        t_s = st / 4.0
+                        sx = int(x0 + (x1 - x0) * t_s)
+                        sy = int(y0 + (y1 - y0) * t_s)
+                        pygame.draw.rect(surf, el_rgb, (sx - blk // 2, sy - blk // 2, blk, blk))
+                    # 8-bit '+' star glint on tip of slash
+                    if i == len(g.slash_trail) - 1:
+                        pygame.draw.rect(surf, RGB_WHITE, (x1 - 8, y1 - 2, 16, 4))
+                        pygame.draw.rect(surf, RGB_WHITE, (x1 - 2, y1 - 8, 4, 16))
 
             if self._weapon_surface is not None:
                 sw, sh = self._weapon_surface.get_size()
@@ -545,17 +603,19 @@ class PygameDoodleBlade:
                 rot = pygame.transform.rotate(scaled, hand_angle)
                 surf.blit(rot, rot.get_rect(center=(index_pos[0], index_pos[1] - int(sh * 0.28))))
 
-            # Dodge Core Hurtbox Indicator
-            pygame.draw.circle(surf, el_rgb, index_pos, 14, 2)
-            pygame.draw.circle(surf, RGB_WHITE, index_pos, 6)
-            pygame.draw.circle(surf, el_rgb, index_pos, 3)
+            # 8-Bit Pixel Dodge Core Crosshair
+            hx, hy = int(index_pos[0]), int(index_pos[1])
+            pygame.draw.rect(surf, el_rgb, (hx - 12, hy - 12, 24, 24), width=3)
+            pygame.draw.rect(surf, RGB_WHITE, (hx - 5, hy - 5, 10, 10))
+            pygame.draw.rect(surf, el_rgb, (hx - 2, hy - 2, 4, 4))
 
             if g.custom_weapon.element_key == "ICE" and g.ice_shield_ready:
                 for fi in range(4):
                     ang = now * 4.2 + fi * (math.pi / 2)
-                    fx = int(index_pos[0] + math.cos(ang) * 28)
-                    fy = int(index_pos[1] + math.sin(ang) * 28)
-                    pygame.draw.rect(surf, RGB_CYAN, (fx - 4, fy - 4, 8, 8))
+                    fx = int(hx + math.cos(ang) * 28)
+                    fy = int(hy + math.sin(ang) * 28)
+                    pygame.draw.rect(surf, RGB_CYAN, (fx - 5, fy - 5, 10, 10))
+                    pygame.draw.rect(surf, RGB_WHITE, (fx - 2, fy - 2, 4, 4))
 
         # --- Top-Center Boss HUD ---
         title = "STAGE 1/2  |  DARK SANTA" if b.form == 1 else "STAGE 2/2  |  KRAMPUS SANTA"
@@ -628,16 +688,14 @@ class PygameDoodleBlade:
 
         if not g.score_submitted:
             draw_text(surf, "พิมพ์ชื่อผู้เล่น (A-Z / 0-9) แล้วกด [ENTER] บันทึกสถิติ", (cx, 438), size=18, color=RGB_GOLD, align="center")
-            pygame.draw.rect(surf, (12, 16, 28), (cx - 240, 468, 480, 56), border_radius=6)
-            pygame.draw.rect(surf, RGB_GOLD, (cx - 240, 468, 480, 56), width=2, border_radius=6)
+            pygame.draw.rect(surf, (10, 12, 24), (cx - 240, 468, 480, 56))
+            pygame.draw.rect(surf, RGB_GOLD, (cx - 240, 468, 480, 56), width=3)
             cur = "_" if int(g.elapsed_time * 3) % 2 == 0 else " "
             shown = g.player_name_input if g.player_name_input else "PLAYER"
             draw_text(surf, f"{shown}{cur}", (cx, 496), size=26, color=RGB_WHITE if g.player_name_input else RGB_GRAY, align="center")
             draw_text(surf, "[BACKSPACE] ลบตัวอักษร   •   [ENTER] บันทึกเข้า TOP 5", (cx, 558), size=16, color=RGB_GRAY, align="center")
         else:
             draw_text(surf, f"บันทึกสถิติแล้ว! อันดับที่ #{g.last_submitted_pos}", (cx, 472), size=24, color=RGB_GREEN, align="center")
-            pygame.draw.rect(surf, (22, 163, 74), (cx - 175, 524, 350, 52), border_radius=6)
-            pygame.draw.rect(surf, (134, 239, 172), (cx - 175, 524, 350, 52), width=3, border_radius=6)
-            draw_text(surf, "กด [SPACEBAR] เล่นรอบใหม่", (cx, 550), size=22, color=RGB_WHITE, align="center")
+            draw_pixel_button(surf, (cx - 180, 524, 360, 54), "PRESS [SPACE] PLAY AGAIN", bg_col=(22, 163, 74), border_col=RGB_GOLD, font_size=22)
 
         draw_leaderboard_panel(surf, (744, 76, 488, 568), g.leaderboard.get_top(5), highlight_entry=g.last_submitted_entry)
