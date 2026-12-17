@@ -54,11 +54,12 @@ def bgra_to_pygame_surface(bgra: np.ndarray) -> pygame.Surface:
     return pygame.image.frombuffer(rgba.tobytes(), (w, h), "RGBA").convert_alpha()
 
 
-def bgr_to_pygame_surface(bgr: np.ndarray, alpha: int = 75) -> pygame.Surface:
+def bgr_to_pygame_surface(bgr: np.ndarray, alpha: int = 255) -> pygame.Surface:
     rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
     h, w = rgb.shape[:2]
     surf = pygame.image.frombuffer(rgb.tobytes(), (w, h), "RGB").convert()
-    surf.set_alpha(alpha)
+    if alpha < 255:
+        surf.set_alpha(alpha)
     return surf
 
 
@@ -77,9 +78,18 @@ class PygameDoodleBlade:
         self.assets.load()
 
         self.game = DoodleBladeGame(sound_enabled=sound_enabled, leaderboard_path=leaderboard_path)
-        self.show_camera_bg = True
+        # bg_mode: 0 = Clear Camera + Soft Winter Scene, 1 = Clear Camera Only, 2 = Pixel Winter Scene Only
+        self.bg_mode = 0
         self._cached_weapon_ref = None
         self._weapon_surface = None
+        bg = self.assets.get("bg")
+        if bg is not None:
+            self._soft_bg = bg.copy()
+            self._soft_bg.set_alpha(95)
+        else:
+            self._soft_bg = None
+        self._dim_overlay = pygame.Surface((CANVAS_WIDTH, CANVAS_HEIGHT), pygame.SRCALPHA)
+        self._dim_overlay.fill((12, 14, 24, 90))
 
     def _ensure_weapon_surface(self):
         w = self.game.custom_weapon
@@ -105,11 +115,11 @@ class PygameDoodleBlade:
         elif event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
                 return False
-            # Toggle translucent webcam background with [V] (outside name entry)
+            # Cycle background camera mode with [V] (outside name entry)
             if event.key == pygame.K_v and not (
                 self.game.state in (STATE_VICTORY, STATE_GAMEOVER) and not self.game.score_submitted
             ):
-                self.show_camera_bg = not self.show_camera_bg
+                self.bg_mode = (self.bg_mode + 1) % 3
                 return True
             if event.key == pygame.K_RETURN or event.key == pygame.K_KP_ENTER:
                 return self.game.handle_key(13)
@@ -160,22 +170,24 @@ class PygameDoodleBlade:
         # --- Render to Pygame Surface ---
         surf = self.canvas
         bg_surf = self.assets.get("bg")
-        if bg_surf is not None:
+
+        if raw_bgr_frame is not None and self.bg_mode in (0, 1):
+            # Clear, bright webcam feed (just like the original!) so player sees their hand clearly
+            cam_resized = cv2.resize(raw_bgr_frame, (CANVAS_WIDTH, CANVAS_HEIGHT))
+            surf.blit(bgr_to_pygame_surface(cam_resized, alpha=255), (0, 0))
+            if self.bg_mode == 0 and self._soft_bg is not None:
+                surf.blit(self._soft_bg, (0, 0))
+            else:
+                surf.blit(self._dim_overlay, (0, 0))
+        elif bg_surf is not None:
             surf.blit(bg_surf, (0, 0))
-            dim = pygame.Surface((CANVAS_WIDTH, CANVAS_HEIGHT), pygame.SRCALPHA)
-            dim.fill((10, 14, 28, 95))
-            surf.blit(dim, (0, 0))
+            surf.blit(self._dim_overlay, (0, 0))
         else:
             surf.fill((16, 19, 34))
 
-        # Optional translucent real webcam feed (so players see their own hand!)
-        if self.show_camera_bg and raw_bgr_frame is not None:
-            cam_resized = cv2.resize(raw_bgr_frame, (CANVAS_WIDTH, CANVAS_HEIGHT))
-            surf.blit(bgr_to_pygame_surface(cam_resized, alpha=68), (0, 0))
-
-        # Crisp Pixel Snowflakes
+        # Fine Pixel Snowflakes (2-3px)
         for flake in g.snowflakes:
-            sz = max(2, flake.radius * 2)
+            sz = max(2, min(3, flake.radius))
             pygame.draw.rect(surf, (250, 248, 240), (int(flake.x), int(flake.y), sz, sz))
 
         if g.state == STATE_TITLE:

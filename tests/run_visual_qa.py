@@ -29,8 +29,16 @@ def run_qa():
 
     tracker = MockScriptedTracker()
     app = PygameDoodleBlade(sound_enabled=False, leaderboard_path=qa_scores_path, headless=True)
-    app.show_camera_bg = False
+    app.bg_mode = 0
     g = app.game
+
+    # Simulated room webcam frame so QA verifies clear camera visibility + winter blend!
+    import numpy as np
+    mock_cam = np.full((720, 1280, 3), (62, 56, 52), dtype=np.uint8)
+    for y in range(720):
+        mock_cam[y, :, 0] = min(255, 50 + y // 12)
+        mock_cam[y, :, 1] = min(255, 48 + y // 14)
+        mock_cam[y, :, 2] = min(255, 45 + y // 16)
 
     g.leaderboard.add_entry("SANTA_SLAY", 11420, "S+", "THUNDER", 2, 58.2)
     g.leaderboard.add_entry("FROST_KING", 9350, "S", "ICE", 2, 74.0)
@@ -47,7 +55,7 @@ def run_qa():
         surf = None
         for _ in range(n):
             tf = tracker.process(None, dt)
-            surf = app.update_and_render(None, tf, dt)
+            surf = app.update_and_render(mock_cam, tf, dt)
             if g.state not in telemetry["states_visited"]:
                 telemetry["states_visited"].append(g.state)
         return surf

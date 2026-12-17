@@ -10,29 +10,29 @@
   "bosses": {
     "stage1": {
       "src": "assets/sprites/santa_stage1.png",
-      "display_size": 240,
+      "display_size": 200,
       "recommended_size": "256x256 PNG (transparent)"
     },
     "stage2": {
       "src": "assets/sprites/santa_stage2.png",
-      "display_size": 270,
+      "display_size": 225,
       "recommended_size": "256x256 PNG (transparent)"
     }
   },
   "projectiles": {
     "ornament": {
       "src": "assets/sprites/ornament_bomb.png",
-      "display_size": 42,
+      "display_size": 34,
       "recommended_size": "32x32 PNG (transparent)"
     },
     "homing": {
       "src": "assets/sprites/cursed_orb.png",
-      "display_size": 46,
+      "display_size": 36,
       "recommended_size": "32x32 PNG (transparent)"
     },
     "gift": {
       "src": "assets/sprites/gift_meteor.png",
-      "display_size": 46,
+      "display_size": 36,
       "recommended_size": "32x32 PNG (transparent)"
     }
   }
