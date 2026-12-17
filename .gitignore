@@ -1,4 +1,4 @@
-# Python
+# Python & Virtual Environments
 __pycache__/
 *.py[cod]
 *$py.class
@@ -6,13 +6,19 @@ __pycache__/
 venv/
 .pytest_cache/
 
-# IDE
+# OS & Editor Junk
+.DS_Store
+Thumbs.db
 .idea/
 .vscode/
-
-# QA temporary screenshots (keep QA_MEMORY.md tracked!)
-qa_runs/*/screenshots/
 *.tmp
-qa_runs/*/qa_scores.json
+*.log
+
+# Runtime Player Data (scores & player photos stay local per booth)
 data/scores.json
 data/gallery/
+
+# Automated QA Outputs (keep qa_runs/QA_MEMORY.md tracked!)
+qa_runs/*/screenshots/
+qa_runs/*/qa_scores.json
+qa_runs/*/telemetry.json

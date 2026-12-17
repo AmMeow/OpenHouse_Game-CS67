@@ -125,6 +125,7 @@ class PygameDoodleBlade:
         self.admin_active_field = "name"
         self.admin_form = {}
         self.admin_status_msg = ""
+        self.admin_confirm_delete = False
         bg = self.assets.get("bg")
         if bg is not None:
             self._soft_bg = bg.copy()
@@ -173,6 +174,7 @@ class PygameDoodleBlade:
         self.admin_selected_idx = 0
         self.admin_active_field = "name"
         self.admin_status_msg = ""
+        self.admin_confirm_delete = False
         self._admin_load_selected()
         self.game.state = STATE_ADMIN_LB
         self.game.state_elapsed = 0.0
@@ -180,6 +182,16 @@ class PygameDoodleBlade:
     def _admin_handle_click(self, pos):
         px, py = pos
         entries = self.game.leaderboard.entries
+        # If Delete Confirmation Modal is open, ONLY handle Confirm / Cancel!
+        if self.admin_confirm_delete:
+            if 440 <= px <= 625 and 392 <= py <= 444:
+                if self.game.leaderboard.delete_entry(self.admin_selected_idx):
+                    self.admin_status_msg = "ลบรายการแล้ว!"
+                    self._admin_load_selected()
+                self.admin_confirm_delete = False
+            elif 655 <= px <= 840 and 392 <= py <= 444:
+                self.admin_confirm_delete = False
+            return
         # Left list rows: x=68..580, y=140 + i*66 (7 rows visible)
         if 68 <= px <= 580 and 140 <= py <= 602:
             row_i = (py - 140) // 66
@@ -229,11 +241,10 @@ class PygameDoodleBlade:
         # Save button: (660, 584, 185, 50)
         elif 660 <= px <= 845 and 584 <= py <= 634:
             self._admin_save_form()
-        # Delete button: (860, 584, 165, 50)
+        # Delete button: (860, 584, 165, 50) -> open confirmation modal!
         elif 860 <= px <= 1025 and 584 <= py <= 634:
-            if self.game.leaderboard.delete_entry(self.admin_selected_idx):
-                self.admin_status_msg = "ลบรายการแล้ว!"
-                self._admin_load_selected()
+            if 0 <= self.admin_selected_idx < len(entries):
+                self.admin_confirm_delete = True
 
     def _admin_save_form(self):
         if not self.admin_form or self.admin_selected_idx < 0:
@@ -285,6 +296,7 @@ class PygameDoodleBlade:
             # --- Hidden Admin Hotkeys (work from ANY state!) ---
             if event.key == pygame.K_F1:
                 self.confirm_clear_open = False
+                self.admin_confirm_delete = False
                 self.lb_scroll_offset = 0
                 self.game.return_to_title()
                 return True
@@ -292,6 +304,7 @@ class PygameDoodleBlade:
                 self.show_hitboxes = not self.show_hitboxes
                 return True
             if event.key == pygame.K_F3:
+                self.admin_confirm_delete = False
                 if self.game.state == STATE_ADMIN_LB:
                     self.game.return_to_title()
                 else:
@@ -300,6 +313,15 @@ class PygameDoodleBlade:
 
             # Handle Admin Leaderboard Manager keyboard input
             if self.game.state == STATE_ADMIN_LB:
+                if self.admin_confirm_delete:
+                    if event.key in (pygame.K_y, pygame.K_RETURN, pygame.K_KP_ENTER):
+                        if self.game.leaderboard.delete_entry(self.admin_selected_idx):
+                            self.admin_status_msg = "ลบรายการแล้ว!"
+                            self._admin_load_selected()
+                        self.admin_confirm_delete = False
+                    elif event.key in (pygame.K_n, pygame.K_ESCAPE, pygame.K_BACKSPACE):
+                        self.admin_confirm_delete = False
+                    return True
                 if event.key == pygame.K_ESCAPE:
                     self.game.return_to_title()
                 elif event.key == pygame.K_TAB:
@@ -894,7 +916,7 @@ class PygameDoodleBlade:
                 self._photo_is_victory = True
                 g.floating_texts.clear()
                 g.particles.clear()
-                g.photo_countdown = 3.0
+                g.photo_countdown = 5.0
                 g.state = STATE_PHOTO
                 g.state_elapsed = 0.0
                 g.sound.play("fanfare")
@@ -907,7 +929,7 @@ class PygameDoodleBlade:
             self._photo_is_victory = False
             g.floating_texts.clear()
             g.particles.clear()
-            g.photo_countdown = 3.0
+            g.photo_countdown = 5.0
             g.state = STATE_PHOTO
             g.state_elapsed = 0.0
 
@@ -1604,3 +1626,23 @@ class PygameDoodleBlade:
             draw_pixel_button(surf, (860, 584, 165, 50), "ลบรายการนี้", bg_col=(185, 28, 28), border_col=RGB_WHITE, font_size=18)
 
         draw_pixel_button(surf, (1040, 584, 168, 50), "ปิดหน้าแอดมิน", bg_col=(55, 65, 95), border_col=RGB_WHITE, font_size=18)
+
+        # Delete Confirmation Modal Overlay
+        if self.admin_confirm_delete and 0 <= self.admin_selected_idx < len(entries):
+            dim = pygame.Surface((CANVAS_WIDTH, CANVAS_HEIGHT), pygame.SRCALPHA)
+            dim.fill((0, 0, 0, 175))
+            surf.blit(dim, (0, 0))
+            draw_arcade_panel(surf, (390, 224, 500, 248), bg_rgba=(18, 22, 38, 248), border_col=RGB_RED, corner_col=RGB_GOLD)
+            target = entries[self.admin_selected_idx]
+            draw_text(surf, "ยืนยันการลบข้อมูล?", (640, 270), size=28, color=RGB_RED, align="center")
+            draw_text(
+                surf,
+                f"#{self.admin_selected_idx + 1}  {target.get('name', 'PLAYER')}  ({int(target.get('score', 0)):,} คะแนน)",
+                (640, 316),
+                size=21,
+                color=RGB_GOLD,
+                align="center",
+            )
+            draw_text(surf, "ข้อมูลนี้จะถูกลบออกจาก Leaderboard ถาวร", (640, 352), size=16, color=RGB_GRAY, align="center")
+            draw_pixel_button(surf, (440, 392, 185, 52), "ยืนยันลบ", bg_col=(185, 28, 28), border_col=RGB_GOLD, font_size=21)
+            draw_pixel_button(surf, (655, 392, 185, 52), "ยกเลิก", bg_col=(55, 65, 95), border_col=RGB_WHITE, font_size=21)

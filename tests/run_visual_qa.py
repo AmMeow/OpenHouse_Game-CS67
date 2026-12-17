@@ -174,13 +174,19 @@ def run_qa():
     save_shot("08_outside_top5.png", surf)
     telemetry["outside_top5_pos"] = g.last_submitted_pos
 
-    # 8. Admin F3 Leaderboard Manager (edit fields + toggle hide_photo/hide_weapon)
+    # 8. Admin F3 Leaderboard Manager (edit fields + toggle hide_photo/hide_weapon + delete confirm modal)
     app._open_admin_lb()
     assert app.admin_selected_idx == 0
     app.admin_form["hide_photo"] = True
     app._admin_save_form()
     surf = tick(2)
     save_shot("09_admin_leaderboard.png", surf)
+
+    # Open Delete Confirmation Modal and screenshot
+    app.admin_confirm_delete = True
+    surf = tick(1)
+    save_shot("09b_admin_delete_confirm.png", surf)
+    app.admin_confirm_delete = False
 
     with open(os.path.join(out_dir, "telemetry.json"), "w", encoding="utf-8") as f:
         json.dump(telemetry, f, ensure_ascii=False, indent=2)
