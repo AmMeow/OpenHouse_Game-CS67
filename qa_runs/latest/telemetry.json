@@ -1,0 +1,24 @@
+{
+  "states_visited": [
+    "TITLE",
+    "FORGE",
+    "AWAKEN",
+    "BATTLE",
+    "VICTORY",
+    "GAMEOVER"
+  ],
+  "screenshots": [
+    "01_title.png",
+    "02_forge_drawing.png",
+    "03_awaken.png",
+    "04_battle_stage1.png",
+    "05_battle_laser_charge.png",
+    "06_battle_stage2.png",
+    "07_victory.png",
+    "08_gameover.png"
+  ],
+  "errors": [],
+  "stage2_reached": true,
+  "stage2_shield_active": true,
+  "total_damage_dealt": 559
+}

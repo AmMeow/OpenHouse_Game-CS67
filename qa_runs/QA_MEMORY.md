@@ -1,0 +1,30 @@
+# QA Memory & Defect Log (`OpenHouse_Game-CS67`)
+
+> สมุดจดข้อผิดพลาดถาวรสำหรับระบบ Automated Visual QA Loop
+> ทุกครั้งที่รันเทสต์ AI จะอ่านไฟล์นี้ก่อน เพื่อไม่ให้ทำผิดซ้ำ และบันทึกทุกบั๊กที่พบ+วิธีแก้ไว้ที่นี่
+
+## Baseline Known Bugs Imported from Prototype (`Save_Work/weapon_boss_game.py`)
+- [x] **BUG-001 (Exploit):** กดปุ่ม `1-4` ระหว่าง `BATTLE` เปลี่ยนธาตุและรีเลือดเต็มได้ → *Fix:* จำกัดปุ่ม `1-4` ให้ทำงานเฉพาะใน `STATE_FORGE`
+- [x] **BUG-002 (Tracking):** `last_valid_hand_pos` ไม่เคยถูกอัปเดต ทำให้เวลาหามือไม่เจอบอสเล็งจุดเดิมตลอด → *Fix:* อัปเดต `last_valid_hand_pos` ทุกเฟรมที่ตรวจพบมือ
+- [x] **BUG-003 (State Leak):** `total_damage_dealt` ไม่รีเซ็ตเมื่อเริ่มรอบใหม่ → *Fix:* รวมการรีเซ็ตทั้งหมดไว้ใน `reset_run()`
+- [x] **BUG-004 (Physics):** ใช้ `dt = 0.033` แบบ Hardcode ทำให้ความเร็วเพี้ยนตาม FPS → *Fix:* คำนวณ `dt` จริง (หน่วยวินาที) และใช้ความเร็วหน่วย `px/sec`
+- [x] **BUG-005 (Element Mismatch):** ธาตุ ICE ไม่ได้สโลว์กระสุนตามคำอธิบาย และ THUNDER Crit ไม่ตรงกับ 55% → *Fix:* ส่ง `slow_factor` เข้า `BossProjectile.update(dt, slow_factor)` และปรับสูตร Crit ให้ตรงกับคำอธิบาย 55%
+
+---
+
+## Automated QA Run History
+*(จะถูกบันทึกเพิ่มเติมอัตโนมัติทุกรอบที่รัน Visual QA Loop)*
+
+### Run #1 (2026-12-17) — First Visual QA Loop on Christmas Beta
+- **Logic Tests:** 6/6 PASSED
+- **Screenshots Inspected:** `01_title.png` through `08_gameover.png`
+- **Defects Found:**
+  - [x] **BUG-006 (`07_victory.png`):** Combat `floating_texts` and `particles` were not cleared on transition to `STATE_VICTORY` / `STATE_GAMEOVER`, causing old text (`[ STAGE 2 UNLEASHED ]`, `THUNDER SMITE!`) to overlap the Victory banner. → *Fix:* Clear `floating_texts` and `particles` on Victory/GameOver transition.
+  - [x] **BUG-007 (`04_battle_stage1.png`, `05_battle_laser_charge.png`, `06_battle_stage2.png`):** Boss `cy` (`210–215`) was too close to the top Boss HP Bar (`y=52..76`), and upward-floating damage texts overlapped the HP bar and Laser Warning. → *Fix:* Lowered Boss `cy` to `255–260`, spawned damage text on Santa's flanks, and clamped battle floating text to `y >= 145`.
+  - [x] **BUG-008 (`06_battle_stage2.png`):** `[FROST BARRIER]` label touched the bottom of the cyan shield bar. → *Fix:* Adjusted label Y to `bar_y + 52` and Laser Warning Y to `132` when shield is active.
+- **Regression Guard Rule:** Always clear `floating_texts` on state transitions to end screens, and never let battle combat text rise above `y = 145`.
+
+### Run #2 (2026-12-17) — Post-Fix Verification
+- **Logic Tests:** 6/6 PASSED
+- **Screenshots Re-Inspected:** `04_battle_stage1.png`, `05_battle_laser_charge.png`, `06_battle_stage2.png`, `07_victory.png`
+- **Result:** **PASS (0 Critical / 0 Visual Defects)** — All 3 visual bugs from Run #1 verified fixed!

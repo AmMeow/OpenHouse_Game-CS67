@@ -1,0 +1,8 @@
+opencv-python
+mediapipe==0.10.20
+numpy
+pillow
+pytest
+# Optional upgrade for GPU / Whole-body tracking:
+# rtmlib
+# onnxruntime
