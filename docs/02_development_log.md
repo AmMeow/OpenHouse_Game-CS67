@@ -76,3 +76,14 @@
 - **การทดสอบ (Visual QA Loop รอบที่ 3):**
   - เพิ่ม Unit Tests `tests/test_leaderboard.py` → รันรวม **9/9 ผ่านทั้งหมด**
   - แคปและตรวจภาพหน้าจอทั้งระบบ (รวมถึงตอนพิมพ์ชื่อ `AMMEOW` และหลังกด Enter ขึ้นอันดับ `#1`) → **ผ่าน 100% (0 บั๊ก)**
+
+---
+
+## ช่วงที่ 5: อัปเกรดสถาปัตยกรรมสู่ Python CV Backend + Web Pixel-Art Arcade Frontend (Art-Team Ready)
+- **สาเหตุที่เปลี่ยน:** การวาดบอส/กระสุน/UI ด้วยรูปทรงเรขาคณิตของ OpenCV (`cv2.circle`, `cv2.rectangle`) ทำให้ภาพดูแข็งและจัด UI ยาก จึงแยกส่วนแสดงผลออกมาเป็น **Web Frontend (HTML5 Canvas 60 FPS + CSS UI)** และใช้ **Python Backend** ทำเฉพาะ AI จับท่าทาง + API Leaderboard
+- **สิ่งที่สร้างเพิ่ม:**
+  - `backend/server.py` — เซิร์ฟเวอร์ Python ที่เปิดหน้าเว็บเกม (`http://127.0.0.1:5500`), ให้บริการ REST API `/api/leaderboard`, และสตรีมพิกัดมือจาก MediaPipe ผ่าน WebSocket (`ws://127.0.0.1:8765`)
+  - `web/index.html`, `web/css/arcade.css`, `web/js/game.js` — ตัวเกม Pixel Art Arcade 60 FPS พร้อม Web Audio Chiptune SFX, รองรับทั้งกล้องจับมือและเมาส์, มี TOP 5 Leaderboard + Name Entry
+  - **Pixel Art Sprite จริง (`web/assets/sprites/`):** เจนภาพและตัดพื้นหลังโปร่งใสด้วย `backend/prepare_sprites.py` ได้แก่ `santa_stage1.png`, `santa_stage2.png`, `bg_winter_night.png`, `ornament_bomb.png`, `cursed_orb.png`, `gift_meteor.png`
+  - **ระบบรองรับทีม Art (`web/assets/manifest.json` + `03_art_asset_guide.md`):** ทีม Art สามารถนำไฟล์ `.png` ใหม่มาวางทับและรีเฟรชหน้าเว็บได้ทันทีโดยไม่ต้องแก้โค้ดแม้แต่บรรทัดเดียว
+  - `run_web_game.bat` — ตัวเปิดเกมเว็บ + กล้องจับมืออัตโนมัติในคลิกเดียว (เปลี่ยนพอร์ตจาก 8080 เป็น 5500 หลังตรวจเจอ Windows WinError 10013)

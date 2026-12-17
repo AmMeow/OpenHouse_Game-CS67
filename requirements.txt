@@ -6,3 +6,4 @@ pytest
 # Optional upgrade for GPU / Whole-body tracking:
 # rtmlib
 # onnxruntime
+websockets
