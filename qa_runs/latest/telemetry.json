@@ -8,7 +8,8 @@
     "BATTLE",
     "PHOTO",
     "VICTORY",
-    "GAMEOVER"
+    "GAMEOVER",
+    "ADMIN_LB"
   ],
   "screenshots": [
     "01_title.png",
@@ -20,11 +21,12 @@
     "06_battle_stage2.png",
     "06b_victory_photo.png",
     "07b_victory_submitted.png",
-    "08_outside_top5.png"
+    "08_outside_top5.png",
+    "09_admin_leaderboard.png"
   ],
   "errors": [],
   "victory_rank": "SSS",
-  "victory_score": 25636,
+  "victory_score": 25650,
   "submitted_position": 2,
   "outside_top5_pos": 8
 }

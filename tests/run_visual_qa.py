@@ -174,6 +174,14 @@ def run_qa():
     save_shot("08_outside_top5.png", surf)
     telemetry["outside_top5_pos"] = g.last_submitted_pos
 
+    # 8. Admin F3 Leaderboard Manager (edit fields + toggle hide_photo/hide_weapon)
+    app._open_admin_lb()
+    assert app.admin_selected_idx == 0
+    app.admin_form["hide_photo"] = True
+    app._admin_save_form()
+    surf = tick(2)
+    save_shot("09_admin_leaderboard.png", surf)
+
     with open(os.path.join(out_dir, "telemetry.json"), "w", encoding="utf-8") as f:
         json.dump(telemetry, f, ensure_ascii=False, indent=2)
 

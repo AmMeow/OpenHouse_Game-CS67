@@ -117,6 +117,8 @@ class LeaderboardManager:
             "time_sec": round(float(time_sec), 1),
             "weapon_img": str(weapon_img or ""),
             "photo_img": str(photo_img or ""),
+            "hide_weapon": False,
+            "hide_photo": False,
             "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
         }
         self.entries.append(entry)
@@ -124,3 +126,37 @@ class LeaderboardManager:
         self.save()
         position = next((i + 1 for i, e in enumerate(self.entries) if e is entry), len(self.entries))
         return position, entry
+
+    def update_entry(
+        self,
+        index: int,
+        name: str,
+        score: int,
+        element: str,
+        stage: int,
+        time_sec: float,
+        hide_photo: bool = False,
+        hide_weapon: bool = False,
+    ) -> bool:
+        if not (0 <= index < len(self.entries)):
+            return False
+        e = self.entries[index]
+        clean_name = "".join(ch for ch in str(name).strip().upper() if ch.isalnum() or ch in (" ", "_", "-"))[:10]
+        e["name"] = clean_name or "PLAYER"
+        e["score"] = max(0, int(score))
+        e["rank"] = calculate_rank(e["score"])
+        e["element"] = str(element) if element in ("FIRE", "ICE", "THUNDER", "TOXIC") else "FIRE"
+        e["stage"] = 2 if int(stage) >= 2 else 1
+        e["time_sec"] = round(max(0.0, float(time_sec)), 1)
+        e["hide_photo"] = bool(hide_photo)
+        e["hide_weapon"] = bool(hide_weapon)
+        self._sort_and_trim()
+        self.save()
+        return True
+
+    def delete_entry(self, index: int) -> bool:
+        if not (0 <= index < len(self.entries)):
+            return False
+        self.entries.pop(index)
+        self.save()
+        return True

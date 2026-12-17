@@ -27,6 +27,7 @@ from src.config import (
     STATE_PHOTO,
     STATE_VICTORY,
     STATE_GAMEOVER,
+    STATE_ADMIN_LB,
     ELEMENTS,
     FORGE_PALETTE,
     RGB_WHITE,
@@ -118,6 +119,12 @@ class PygameDoodleBlade:
         self._victory_photo_surface = None
         self.confirm_clear_open = False
         self.lb_scroll_offset = 0
+        # Hidden F3 Admin Leaderboard Manager state
+        self.admin_selected_idx = 0
+        self.admin_scroll = 0
+        self.admin_active_field = "name"
+        self.admin_form = {}
+        self.admin_status_msg = ""
         bg = self.assets.get("bg")
         if bg is not None:
             self._soft_bg = bg.copy()
@@ -142,6 +149,117 @@ class PygameDoodleBlade:
             self._weapon_surface = bgra_to_pygame_surface(w.sprite_rgba)
             self._cached_weapon_ref = w
 
+    def _admin_load_selected(self):
+        entries = self.game.leaderboard.entries
+        if not entries:
+            self.admin_selected_idx = -1
+            self.admin_form = {}
+            return
+        self.admin_selected_idx = max(0, min(self.admin_selected_idx, len(entries) - 1))
+        e = entries[self.admin_selected_idx]
+        self.admin_form = {
+            "name": str(e.get("name", "PLAYER")),
+            "score": str(int(e.get("score", 0))),
+            "time": str(e.get("time_sec", 0.0)),
+            "element": str(e.get("element", "FIRE")),
+            "stage": int(e.get("stage", 1)),
+            "hide_photo": bool(e.get("hide_photo", False)),
+            "hide_weapon": bool(e.get("hide_weapon", False)),
+        }
+
+    def _open_admin_lb(self):
+        self.confirm_clear_open = False
+        self.admin_scroll = 0
+        self.admin_selected_idx = 0
+        self.admin_active_field = "name"
+        self.admin_status_msg = ""
+        self._admin_load_selected()
+        self.game.state = STATE_ADMIN_LB
+        self.game.state_elapsed = 0.0
+
+    def _admin_handle_click(self, pos):
+        px, py = pos
+        entries = self.game.leaderboard.entries
+        # Left list rows: x=68..580, y=140 + i*66 (7 rows visible)
+        if 68 <= px <= 580 and 140 <= py <= 602:
+            row_i = (py - 140) // 66
+            idx = self.admin_scroll + row_i
+            if 0 <= idx < len(entries):
+                self.admin_selected_idx = idx
+                self._admin_load_selected()
+                self.admin_status_msg = ""
+            return
+        # Left list scroll Up/Down: y=608..642
+        if 68 <= px <= 168 and 606 <= py <= 642:
+            self.admin_scroll = max(0, self.admin_scroll - 1)
+            return
+        if 480 <= px <= 580 and 606 <= py <= 642:
+            self.admin_scroll = min(max(0, len(entries) - 7), self.admin_scroll + 1)
+            return
+
+        # Right column Close button (always clickable): x=1040..1208, y=584..634
+        if 1040 <= px <= 1208 and 584 <= py <= 634:
+            self.game.return_to_title()
+            return
+
+        if not self.admin_form or self.admin_selected_idx < 0:
+            return
+
+        # Editable text fields (x=660..1200)
+        if 660 <= px <= 1200 and 164 <= py <= 206:
+            self.admin_active_field = "name"
+        elif 660 <= px <= 920 and 246 <= py <= 288:
+            self.admin_active_field = "score"
+        elif 940 <= px <= 1200 and 246 <= py <= 288:
+            self.admin_active_field = "time"
+        # Element cycle button: (660, 326, 260, 44)
+        elif 660 <= px <= 920 and 326 <= py <= 370:
+            order = ["FIRE", "ICE", "THUNDER", "TOXIC"]
+            cur = self.admin_form.get("element", "FIRE")
+            self.admin_form["element"] = order[(order.index(cur) + 1) % len(order)] if cur in order else "FIRE"
+        # Stage toggle button: (940, 326, 260, 44)
+        elif 940 <= px <= 1200 and 326 <= py <= 370:
+            self.admin_form["stage"] = 2 if self.admin_form.get("stage", 1) == 1 else 1
+        # Hide Photo toggle: (660, 404, 260, 48)
+        elif 660 <= px <= 920 and 404 <= py <= 452:
+            self.admin_form["hide_photo"] = not self.admin_form.get("hide_photo", False)
+        # Hide Weapon toggle: (940, 404, 260, 48)
+        elif 940 <= px <= 1200 and 404 <= py <= 452:
+            self.admin_form["hide_weapon"] = not self.admin_form.get("hide_weapon", False)
+        # Save button: (660, 584, 185, 50)
+        elif 660 <= px <= 845 and 584 <= py <= 634:
+            self._admin_save_form()
+        # Delete button: (860, 584, 165, 50)
+        elif 860 <= px <= 1025 and 584 <= py <= 634:
+            if self.game.leaderboard.delete_entry(self.admin_selected_idx):
+                self.admin_status_msg = "ลบรายการแล้ว!"
+                self._admin_load_selected()
+
+    def _admin_save_form(self):
+        if not self.admin_form or self.admin_selected_idx < 0:
+            return
+        try:
+            score_val = int(self.admin_form.get("score", "0") or "0")
+        except ValueError:
+            score_val = 0
+        try:
+            time_val = float(self.admin_form.get("time", "0") or "0")
+        except ValueError:
+            time_val = 0.0
+        ok = self.game.leaderboard.update_entry(
+            index=self.admin_selected_idx,
+            name=self.admin_form.get("name", "PLAYER"),
+            score=score_val,
+            element=self.admin_form.get("element", "FIRE"),
+            stage=self.admin_form.get("stage", 1),
+            time_sec=time_val,
+            hide_photo=self.admin_form.get("hide_photo", False),
+            hide_weapon=self.admin_form.get("hide_weapon", False),
+        )
+        if ok:
+            self.admin_status_msg = "บันทึกการแก้ไขแล้ว!"
+            self._admin_load_selected()
+
     def handle_pygame_event(self, event) -> bool:
         """Translate Pygame events to game state. Returns False on quit."""
         if event.type == pygame.QUIT:
@@ -151,12 +269,18 @@ class PygameDoodleBlade:
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             self.game.mouse_pos = event.pos
             self.game.mouse_down = True
+            if self.game.state == STATE_ADMIN_LB:
+                self._admin_handle_click(event.pos)
+                return True
         elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
             self.game.mouse_down = False
         elif event.type == pygame.MOUSEWHEEL:
             if self.game.state == STATE_TITLE:
                 max_off = max(0, len(self.game.leaderboard.entries) - 5)
                 self.lb_scroll_offset = max(0, min(max_off, self.lb_scroll_offset - event.y))
+            elif self.game.state == STATE_ADMIN_LB:
+                max_off = max(0, len(self.game.leaderboard.entries) - 7)
+                self.admin_scroll = max(0, min(max_off, self.admin_scroll - event.y))
         elif event.type == pygame.KEYDOWN:
             # --- Hidden Admin Hotkeys (work from ANY state!) ---
             if event.key == pygame.K_F1:
@@ -166,6 +290,44 @@ class PygameDoodleBlade:
                 return True
             if event.key == pygame.K_F2:
                 self.show_hitboxes = not self.show_hitboxes
+                return True
+            if event.key == pygame.K_F3:
+                if self.game.state == STATE_ADMIN_LB:
+                    self.game.return_to_title()
+                else:
+                    self._open_admin_lb()
+                return True
+
+            # Handle Admin Leaderboard Manager keyboard input
+            if self.game.state == STATE_ADMIN_LB:
+                if event.key == pygame.K_ESCAPE:
+                    self.game.return_to_title()
+                elif event.key == pygame.K_TAB:
+                    fields = ["name", "score", "time"]
+                    self.admin_active_field = fields[(fields.index(self.admin_active_field) + 1) % len(fields)]
+                elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                    self._admin_save_form()
+                elif event.key == pygame.K_UP and self.game.leaderboard.entries:
+                    self.admin_selected_idx = max(0, self.admin_selected_idx - 1)
+                    self.admin_scroll = min(self.admin_scroll, self.admin_selected_idx)
+                    self._admin_load_selected()
+                elif event.key == pygame.K_DOWN and self.game.leaderboard.entries:
+                    self.admin_selected_idx = min(len(self.game.leaderboard.entries) - 1, self.admin_selected_idx + 1)
+                    if self.admin_selected_idx >= self.admin_scroll + 7:
+                        self.admin_scroll = self.admin_selected_idx - 6
+                    self._admin_load_selected()
+                elif event.key == pygame.K_BACKSPACE and self.admin_form:
+                    f = self.admin_active_field
+                    self.admin_form[f] = self.admin_form.get(f, "")[:-1]
+                elif event.unicode and len(event.unicode) == 1 and self.admin_form:
+                    ch = event.unicode
+                    f = self.admin_active_field
+                    if f == "name" and (ch.isalnum() or ch in (" ", "_", "-")) and len(self.admin_form["name"]) < 10:
+                        self.admin_form["name"] += ch.upper()
+                    elif f == "score" and ch.isdigit() and len(self.admin_form["score"]) < 7:
+                        self.admin_form["score"] += ch
+                    elif f == "time" and (ch.isdigit() or (ch == "." and "." not in self.admin_form["time"])) and len(self.admin_form["time"]) < 6:
+                        self.admin_form["time"] += ch
                 return True
 
             # Handle Forge Clear Confirmation Dialog keys first
@@ -338,6 +500,8 @@ class PygameDoodleBlade:
             self._render_photo_booth(surf, raw_bgr_frame, index_pos, hand_angle, now)
         elif g.state in (STATE_VICTORY, STATE_GAMEOVER):
             self._render_end_screen(surf)
+        elif g.state == STATE_ADMIN_LB:
+            self._render_admin_lb(surf)
 
         # Pixel Particles
         for p in g.particles:
@@ -354,7 +518,7 @@ class PygameDoodleBlade:
             draw_text(surf, ft.text, (ft.x, ft.y), size=ft.font_size, color=col, align="center")
 
         # Top-Left 8-Bit Master Volume Slider (shown on TITLE, BATTLE, VICTORY, GAMEOVER)
-        if g.state not in (STATE_FORGE, STATE_PHOTO):
+        if g.state not in (STATE_FORGE, STATE_PHOTO, STATE_ADMIN_LB):
             self._render_volume_slider(surf)
 
         # Gentle Screen Shake (battle only)
@@ -1322,3 +1486,121 @@ class PygameDoodleBlade:
             highlight_pos=g.last_submitted_pos,
             elapsed=g.elapsed_time,
         )
+
+    def _render_admin_lb(self, surf):
+        """Hidden F3 Admin Leaderboard Manager: edit fields, hide/show photos & weapons, delete entries."""
+        g = self.game
+        entries = g.leaderboard.entries
+        from src.leaderboard import calculate_rank
+
+        draw_text(surf, "ADMIN LEADERBOARD MANAGER", (640, 42), size=28, color=RGB_GOLD, align="center")
+        draw_arcade_panel(surf, (48, 76, 552, 586), border_col=RGB_CYAN, corner_col=RGB_GOLD)
+        draw_arcade_panel(surf, (624, 76, 608, 586), border_col=RGB_GOLD, corner_col=RGB_RED)
+
+        # Left column: scrollable list of all entries
+        draw_text(surf, f"รายการทั้งหมด ({len(entries)})", (324, 108), size=20, color=RGB_CYAN, align="center")
+        if not entries:
+            draw_text(surf, "ยังไม่มีข้อมูลใน Leaderboard", (324, 340), size=20, color=RGB_GRAY, align="center")
+        else:
+            for i in range(7):
+                idx = self.admin_scroll + i
+                if idx >= len(entries):
+                    break
+                e = entries[idx]
+                ry = 140 + i * 66
+                is_sel = idx == self.admin_selected_idx
+                bg = (28, 72, 110, 230) if is_sel else (12, 14, 26, 215)
+                bcol = RGB_GOLD if is_sel else (55, 65, 95)
+                row_s = pygame.Surface((512, 58), pygame.SRCALPHA)
+                row_s.fill(bg)
+                surf.blit(row_s, (68, ry))
+                pygame.draw.rect(surf, bcol, (68, ry, 512, 58), width=3)
+
+                r_str = e.get("rank", "D")
+                draw_text(surf, f"#{idx + 1}", (80, ry + 29), size=18, color=RGB_GOLD if is_sel else RGB_WHITE, align="midleft")
+                draw_rank_badge_text(surf, f"[{r_str}]", r_str, (122, ry + 29), size=15, align="midleft", elapsed=g.elapsed_time)
+                draw_text(surf, e.get("name", "PLAYER"), (182, ry + 19), size=18, color=RGB_WHITE, align="midleft")
+
+                flags = []
+                if e.get("hide_photo"):
+                    flags.append("ซ่อนรูปคน")
+                if e.get("hide_weapon"):
+                    flags.append("ซ่อนอาวุธ")
+                sub = f"{e.get('element', '')} • {e.get('time_sec', 0)}s" + (f" • {'/'.join(flags)}" if flags else "")
+                draw_text(surf, sub, (182, ry + 42), size=12, color=RGB_ORANGE if flags else RGB_GRAY, align="midleft")
+                draw_text(surf, f"{int(e.get('score', 0)):,}", (566, ry + 29), size=18, color=RGB_GOLD, align="midright")
+
+            max_off = max(0, len(entries) - 7)
+            draw_pixel_button(surf, (68, 606, 100, 36), "<< ขึ้น", bg_col=(45, 55, 85) if self.admin_scroll > 0 else (24, 28, 42), border_col=RGB_GOLD, font_size=15)
+            draw_pixel_button(surf, (480, 606, 100, 36), "ลง >>", bg_col=(45, 55, 85) if self.admin_scroll < max_off else (24, 28, 42), border_col=RGB_GOLD, font_size=15)
+            draw_text(surf, f"{self.admin_scroll + 1}-{min(len(entries), self.admin_scroll + 7)} / {len(entries)}", (324, 624), size=15, color=RGB_CYAN, align="center")
+
+        # Right column: Entry Editor
+        draw_text(surf, "แก้ไขข้อมูลผู้เล่น & ควบคุมรูปภาพ", (928, 108), size=20, color=RGB_GOLD, align="center")
+        if self.admin_form and self.admin_selected_idx >= 0:
+            cur_blink = "_" if int(g.elapsed_time * 3) % 2 == 0 else ""
+
+            # 1. Name field
+            draw_text(surf, "ชื่อผู้เล่น (NAME):", (660, 142), size=15, color=RGB_CYAN)
+            f_col = RGB_GOLD if self.admin_active_field == "name" else (75, 85, 115)
+            pygame.draw.rect(surf, (10, 12, 24), (660, 164, 540, 42))
+            pygame.draw.rect(surf, f_col, (660, 164, 540, 42), width=3)
+            draw_text(surf, self.admin_form["name"] + (cur_blink if self.admin_active_field == "name" else ""), (674, 185), size=20, color=RGB_WHITE, align="midleft")
+
+            # 2. Score field + live Rank preview
+            try:
+                preview_rank = calculate_rank(int(self.admin_form["score"] or "0"))
+            except ValueError:
+                preview_rank = "D"
+            draw_text(surf, f"คะแนน (SCORE) -> เกรด {preview_rank}:", (660, 224), size=15, color=RGB_CYAN)
+            f_col = RGB_GOLD if self.admin_active_field == "score" else (75, 85, 115)
+            pygame.draw.rect(surf, (10, 12, 24), (660, 246, 260, 42))
+            pygame.draw.rect(surf, f_col, (660, 246, 260, 42), width=3)
+            draw_text(surf, self.admin_form["score"] + (cur_blink if self.admin_active_field == "score" else ""), (674, 267), size=20, color=RGB_WHITE, align="midleft")
+
+            # 3. Time field
+            draw_text(surf, "เวลา (วินาที):", (940, 224), size=15, color=RGB_CYAN)
+            f_col = RGB_GOLD if self.admin_active_field == "time" else (75, 85, 115)
+            pygame.draw.rect(surf, (10, 12, 24), (940, 246, 260, 42))
+            pygame.draw.rect(surf, f_col, (940, 246, 260, 42), width=3)
+            draw_text(surf, self.admin_form["time"] + (cur_blink if self.admin_active_field == "time" else ""), (954, 267), size=20, color=RGB_WHITE, align="midleft")
+
+            # 4. Element & Stage toggles
+            draw_text(surf, "ธาตุ (คลิกเพื่อเปลี่ยน):", (660, 304), size=15, color=RGB_CYAN)
+            draw_pixel_button(surf, (660, 326, 260, 44), f"ธาตุ: {self.admin_form['element']}", bg_col=(45, 55, 85), border_col=RGB_GOLD, font_size=18)
+
+            draw_text(surf, "ด่านที่ไปถึง:", (940, 304), size=15, color=RGB_CYAN)
+            draw_pixel_button(surf, (940, 326, 260, 44), f"STAGE {self.admin_form['stage']}", bg_col=(45, 55, 85), border_col=RGB_GOLD, font_size=18)
+
+            # 5. Photo & Weapon Visibility Toggles
+            draw_text(surf, "ควบคุมการแสดงรูปบนกระดานคะแนน:", (660, 382), size=15, color=RGB_GOLD)
+            hp = self.admin_form["hide_photo"]
+            hw = self.admin_form["hide_weapon"]
+            draw_pixel_button(surf, (660, 404, 260, 48), "รูปถ่าย: ซ่อนอยู่" if hp else "รูปถ่าย: แสดงปกติ", bg_col=(185, 28, 28) if hp else (22, 130, 62), border_col=RGB_WHITE, font_size=18)
+            draw_pixel_button(surf, (940, 404, 260, 48), "รูปอาวุธ: ซ่อนอยู่" if hw else "รูปอาวุธ: แสดงปกติ", bg_col=(185, 28, 28) if hw else (22, 130, 62), border_col=RGB_WHITE, font_size=18)
+
+            # Preview current entry's photo & weapon thumbnails
+            e = entries[self.admin_selected_idx]
+            ph_s = load_cached_thumb(e.get("photo_img", ""), 120, 68)
+            wp_s = load_cached_thumb(e.get("weapon_img", ""), 68, 68)
+            pygame.draw.rect(surf, (10, 12, 24), (660, 468, 132, 76))
+            pygame.draw.rect(surf, RGB_RED if hp else RGB_GOLD, (660, 468, 132, 76), width=2)
+            if ph_s is not None:
+                surf.blit(ph_s, ph_s.get_rect(center=(726, 506)))
+            else:
+                draw_text(surf, "ไม่มีรูปถ่าย", (726, 506), size=13, color=RGB_GRAY, align="center")
+
+            pygame.draw.rect(surf, (10, 12, 24), (808, 468, 84, 76))
+            pygame.draw.rect(surf, RGB_RED if hw else RGB_CYAN, (808, 468, 84, 76), width=2)
+            if wp_s is not None:
+                surf.blit(wp_s, wp_s.get_rect(center=(850, 506)))
+            else:
+                draw_text(surf, "ไม่มีอาวุธ", (850, 506), size=13, color=RGB_GRAY, align="center")
+
+            if self.admin_status_msg:
+                draw_text(surf, self.admin_status_msg, (1055, 506), size=18, color=RGB_GREEN, align="center")
+
+            draw_pixel_button(surf, (660, 584, 185, 50), "บันทึกการแก้ไข", bg_col=(22, 163, 74), border_col=RGB_GOLD, font_size=18)
+            draw_pixel_button(surf, (860, 584, 165, 50), "ลบรายการนี้", bg_col=(185, 28, 28), border_col=RGB_WHITE, font_size=18)
+
+        draw_pixel_button(surf, (1040, 584, 168, 50), "ปิดหน้าแอดมิน", bg_col=(55, 65, 95), border_col=RGB_WHITE, font_size=18)

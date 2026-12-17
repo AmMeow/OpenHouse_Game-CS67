@@ -94,3 +94,45 @@ def test_hardcore_multiplier_and_bonus_score():
     assert hardcore["difficulty_mult"] == 1.5
     assert hardcore["total"] == int(round(normal["total"] * 1.5))
     assert normal["bonus_pts"] == 600
+
+
+def test_admin_update_hide_and_delete():
+    with tempfile.TemporaryDirectory() as tmp:
+        db_path = os.path.join(tmp, "scores.json")
+        lb = LeaderboardManager(path=db_path)
+        lb.add_entry("ALICE", 12000, "B", "ICE", 2, 95.0, weapon_img="w1.png", photo_img="p1.png")
+        lb.add_entry("BOB", 8000, "C", "FIRE", 1, 110.0, weapon_img="w2.png", photo_img="p2.png")
+
+        # Update BOB (index 1) -> boost score to 26000 (auto SSS -> moves to index 0), hide photo & weapon
+        ok = lb.update_entry(
+            1,
+            name="SUPER_BOB",
+            score=26000,
+            element="THUNDER",
+            stage=2,
+            time_sec=48.5,
+            hide_photo=True,
+            hide_weapon=True,
+        )
+        assert ok is True
+        assert lb.update_entry(99, name="X", score=0, element="FIRE", stage=1, time_sec=0.0) is False
+
+        # Reload from disk and verify all fields persisted
+        lb2 = LeaderboardManager(path=db_path)
+        assert len(lb2.entries) == 2
+        top0 = lb2.entries[0]
+        assert top0["name"] == "SUPER_BOB"
+        assert top0["score"] == 26000
+        assert top0["rank"] == "SSS"
+        assert top0["element"] == "THUNDER"
+        assert top0["stage"] == 2
+        assert top0["time_sec"] == 48.5
+        assert top0["hide_photo"] is True
+        assert top0["hide_weapon"] is True
+
+        # Delete ALICE (now index 1)
+        assert lb2.delete_entry(1) is True
+        lb3 = LeaderboardManager(path=db_path)
+        assert len(lb3.entries) == 1
+        assert lb3.entries[0]["name"] == "SUPER_BOB"
+        assert lb3.delete_entry(99) is False

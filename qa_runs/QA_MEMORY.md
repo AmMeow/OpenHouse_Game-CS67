@@ -78,3 +78,9 @@
 - **Root Cause Fixed (Missing Photo):** Photo Booth (`STATE_PHOTO`) previously triggered only on Stage 2 Victory, leaving Game Over runs with empty `photo_img`. Enabled Photo Booth for both Victory & Game Over with 0.5s anti-skip grace period.
 - **Unit Tests:** 16/16 PASSED
 - **Result:** **PASS (0 Visual Defects, Zero Combat Stutter)**
+
+### Run #12 (2026-12-18) — Hidden `F3` Admin Leaderboard Manager (`STATE_ADMIN_LB`)
+- **Features Verified:** Hidden `F3` admin console with scrollable full entry list, live edit form for Name / Score (auto-recalculates Rank + re-sorts) / Time / Element / Stage, independent `hide_photo` & `hide_weapon` moderation toggles with thumbnail preview, and Delete Entry action.
+- **Unit Tests:** 17/17 PASSED (`test_admin_update_hide_and_delete` added to `tests/test_leaderboard.py`)
+- **Screenshots Inspected:** `09_admin_leaderboard.png`
+- **Result:** **PASS (0 Visual Defects)** — Clean 2-column 8-bit layout, zero text overlap, crisp Thai fonts, clear hide/show toggle states and live status feedback.

@@ -262,16 +262,16 @@ def draw_leaderboard_panel(
         draw_text(surface, f"#{pos_num}", (x + 30, mid_y), size=18, color=row_col, align="midleft")
         draw_rank_badge_text(surface, f"[{r_str}]", r_str, (x + 68, mid_y), size=15, align="midleft", elapsed=elapsed)
 
-        # Optional Victory Photo & Drawn Weapon mini thumbnails!
+        # Optional Victory Photo & Drawn Weapon mini thumbnails (respecting Admin hide flags!)
         cur_x = x + 124
-        photo_surf = load_cached_thumb(entry.get("photo_img", ""), 48, row_h - 14)
+        photo_surf = None if entry.get("hide_photo") else load_cached_thumb(entry.get("photo_img", ""), 48, row_h - 14)
         if photo_surf is not None:
             pr = photo_surf.get_rect(midleft=(cur_x, mid_y))
             pygame.draw.rect(surface, RGB_GOLD, (pr.x - 2, pr.y - 2, pr.w + 4, pr.h + 4), width=2)
             surface.blit(photo_surf, pr)
             cur_x += pr.w + 8
 
-        wpn_surf = load_cached_thumb(entry.get("weapon_img", ""), 32, row_h - 14)
+        wpn_surf = None if entry.get("hide_weapon") else load_cached_thumb(entry.get("weapon_img", ""), 32, row_h - 14)
         if wpn_surf is not None:
             wr = wpn_surf.get_rect(midleft=(cur_x, mid_y))
             pygame.draw.rect(surface, (55, 65, 95), (wr.x - 2, wr.y - 2, wr.w + 4, wr.h + 4))
