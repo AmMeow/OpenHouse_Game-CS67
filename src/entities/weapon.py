@@ -8,18 +8,26 @@ from src.config import CANVAS_WIDTH, CANVAS_HEIGHT, ELEMENTS
 
 
 class CustomWeapon:
-    def __init__(self, sprite_rgba, element_key="FIRE", stroke_count=100, length_px=180):
+    def __init__(self, sprite_rgba, element_key="FIRE", stroke_count=100, length_px=180, shape_points=None, contour_poly=None):
         self.sprite_rgba = sprite_rgba
         self.element_key = element_key if element_key in ELEMENTS else "FIRE"
         self.element_data = ELEMENTS[self.element_key]
         self.stroke_count = stroke_count
         self.length_px = length_px
+        self.shape_points = shape_points if shape_points else [(0.0, 0.0)]
+        self.contour_poly = contour_poly if contour_poly else []
 
         base_atk = 24 + int(min(stroke_count, 1500) / 45) + self.element_data.get("atk_bonus", 0)
         calc_atk = (base_atk * 0.80 if self.element_key == "TOXIC" else base_atk) * 0.85
-        self.atk = max(14 if self.element_key == "TOXIC" else 18, min(int(calc_atk), 55))
+
+        # Size-vs-Damage balance: longer/larger weapons deal slightly less dmg (capped at -30% max!)
+        self.size_penalty = min(0.30, max(0.0, (length_px - 220) / 430.0) * 0.30)
+        self.size_penalty_pct = int(round(self.size_penalty * 100))
+        calc_atk *= (1.0 - self.size_penalty)
+
+        self.atk = max(12 if self.element_key == "TOXIC" else 14, min(int(round(calc_atk)), 55))
         self.crit_chance = round(0.18 + self.element_data.get("crit_bonus", 0.0), 4)
-        self.reach = max(85, min(int(length_px * 0.75), 185))
+        self.reach = max(85, min(int(length_px * 0.75), 360))
         self.max_hp = self.element_data.get("max_hp", 100)
         self.name = self._generate_weapon_name()
 
@@ -32,6 +40,35 @@ class CustomWeapon:
         }
         suffixes = ["พิฆาตซานต้า", "แห่งคืนศักดิ์สิทธิ์", "ผู้พิทักษ์ของขวัญ", "ราชันย์เหมันต์", "ทะลวงภพ"]
         return f"{random.choice(prefixes[self.element_key])}{random.choice(suffixes)}"
+
+
+def _extract_shape_hitbox(mask: np.ndarray, max_points: int = 28):
+    """Extract local (lx, ly) hitbox points & contour polygon relative to sprite center."""
+    h, w = mask.shape[:2]
+    cx, cy = w / 2.0, h / 2.0
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    contour_poly = []
+    sample_pts = []
+
+    if contours:
+        # Take largest contour for clean debug polygon outline
+        largest = max(contours, key=cv2.contourArea)
+        eps = max(2.0, 0.015 * cv2.arcLength(largest, True))
+        approx = cv2.approxPolyDP(largest, eps, True)
+        contour_poly = [(float(pt[0][0] - cx), float(pt[0][1] - cy)) for pt in approx]
+
+        # Collect boundary points across ALL drawn strokes (supports multi-stroke weapons!)
+        all_boundary = []
+        for cnt in contours:
+            for pt in cnt:
+                all_boundary.append((float(pt[0][0] - cx), float(pt[0][1] - cy)))
+        if all_boundary:
+            step = max(1, len(all_boundary) // max_points)
+            sample_pts = all_boundary[::step][:max_points]
+
+    if not sample_pts:
+        sample_pts = [(0.0, 0.0)]
+    return sample_pts, contour_poly
 
 
 def extract_weapon_from_canvas(draw_canvas, element_key: str) -> CustomWeapon:
@@ -49,7 +86,11 @@ def extract_weapon_from_canvas(draw_canvas, element_key: str) -> CustomWeapon:
         cv2.circle(default_canvas, (w_size // 2, 42), 12, (40, 215, 255, 255), -1)
         cv2.line(default_canvas, (w_size // 2 - 42, 255), (w_size // 2 + 42, 255), (40, 210, 255, 255), 10)
         cv2.line(default_canvas, (w_size // 2, 255), (w_size // 2, 308), (50, 40, 200, 255), 12)
-        return CustomWeapon(default_canvas, element_key=element_key, stroke_count=150, length_px=220)
+        shape_pts, poly = _extract_shape_hitbox(default_canvas[:, :, 3])
+        return CustomWeapon(
+            default_canvas, element_key=element_key, stroke_count=150, length_px=220,
+            shape_points=shape_pts, contour_poly=poly,
+        )
 
     x, y, w, h = cv2.boundingRect(coords)
     pad = 18
@@ -77,7 +118,11 @@ def extract_weapon_from_canvas(draw_canvas, element_key: str) -> CustomWeapon:
     ).astype(np.uint8)
 
     diag_len = int(math.hypot(w, h))
-    return CustomWeapon(final_rgba, element_key=element_key, stroke_count=len(coords), length_px=diag_len)
+    shape_pts, poly = _extract_shape_hitbox(mask)
+    return CustomWeapon(
+        final_rgba, element_key=element_key, stroke_count=len(coords), length_px=diag_len,
+        shape_points=shape_pts, contour_poly=poly,
+    )
 
 
 def overlay_weapon_on_frame(frame, weapon_rgba, center_x, center_y, angle_deg, scale=0.72, anchor_bottom=True):

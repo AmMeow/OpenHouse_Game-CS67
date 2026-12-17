@@ -56,3 +56,9 @@
 - **Screenshots Inspected:** `01_title.png`, `05_hitbox_debug.png`
 - **Visual Polish Fixed:** Shortened `[H] HITBOX DEBUG: ON` label at `(22, 62)` so it stays strictly beneath the top-left Volume Slider without touching the Boss HP bar.
 - **Result:** **PASS (0 Visual Defects)**
+
+### Run #8 (2026-12-18) — Exact Drawn-Shape Contour Hitbox & -30% Max Size Penalty
+- **Unit Tests:** 15/15 PASSED (added `test_drawn_shape_hitbox_and_30pct_size_penalty_cap`)
+- **Defect Caught by Unit Test:** `cv2.CHAIN_APPROX_SIMPLE` compressed straight blades to 4 corners only, leaving gaps in the middle of the blade → switched to `cv2.CHAIN_APPROX_NONE` for uniform 28-point perimeter sampling.
+- **Screenshots Inspected:** `05_hitbox_debug.png`
+- **Result:** **PASS (0 Visual Defects)** — Green contour polygon and sample dots align pixel-for-pixel with the rotated custom-drawn sword!

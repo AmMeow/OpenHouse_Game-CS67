@@ -40,7 +40,7 @@ from src.entities.boss import BonusGift
 from src.entities.effects import Particle, FloatingText
 from src.game import DoodleBladeGame
 from src.leaderboard import DEFAULT_SCORES_PATH
-from src.physics import compute_blade_segment, swept_blade_hits_circle
+from src.physics import transform_shape_points, swept_shape_hits_circle
 from src.tracking.base import TrackingFrame
 from src.ui.pygame_ui import (
     RANK_COLORS,
@@ -102,6 +102,7 @@ class PygameDoodleBlade:
         self.bg_mode = 0
         self._last_ui_click = -10.0
         self._last_hand_angle = 0.0
+        self._prev_weapon_world_pts = None
         self._cached_weapon_ref = None
         self._weapon_surface = None
         bg = self.assets.get("bg")
@@ -521,17 +522,23 @@ class PygameDoodleBlade:
             if len(g.slash_trail) > 9:
                 g.slash_trail.pop(0)
 
-            # Swept Blade Segment Hitbox vs Boss (anti-tunneling & orientation-accurate!)
-            boss_hit = swept_blade_hits_circle(
-                prev_hand, hand_center, hand_angle, g.custom_weapon.reach, g.boss.cx, g.boss.cy, g.boss.hitbox_radius
+            # Transform exact drawn weapon contour points to world space (matching rendered sprite!)
+            sh = g.custom_weapon.sprite_rgba.shape[0]
+            w_cx = hand_center[0]
+            w_cy = hand_center[1] - int(sh * 0.28)
+            cur_world_pts = transform_shape_points(g.custom_weapon.shape_points, w_cx, w_cy, hand_angle, scale=0.72)
+
+            # Exact Drawn-Shape Swept Hitbox vs Boss (anti-tunneling!)
+            boss_hit = swept_shape_hits_circle(
+                self._prev_weapon_world_pts, cur_world_pts, g.boss.cx, g.boss.cy, g.boss.hitbox_radius, point_pad=10.0
             )
             if boss_hit and speed > 420.0 and (now - g.last_hit_time) >= 0.16:
                 g._apply_player_slash(hand_center, g.custom_weapon.element_data["color_bgr"], now)
 
-            # Swept Blade Hitbox vs Bonus Green Gift (+15 HP + 500 Score + +1 Combo!)
+            # Exact Drawn-Shape Swept Hitbox vs Bonus Green Gift (+15 HP + 500 Score + +1 Combo!)
             for gift in g.bonus_gifts:
-                if gift.alive and speed > 260.0 and swept_blade_hits_circle(
-                    prev_hand, hand_center, hand_angle, g.custom_weapon.reach, gift.x, gift.y, gift.radius + 14
+                if gift.alive and speed > 260.0 and swept_shape_hits_circle(
+                    self._prev_weapon_world_pts, cur_world_pts, gift.x, gift.y, gift.radius + 10.0, point_pad=8.0
                 ):
                     gift.alive = False
                     heal_amt = 15
@@ -543,6 +550,8 @@ class PygameDoodleBlade:
                     g.floating_texts.append(FloatingText("BONUS +500  +15 HP!", gift.x, gift.y - 20, color=RGB_GREEN, font_size=22))
                     for _ in range(14):
                         g.particles.append(Particle(gift.x, gift.y, random.uniform(-220, 220), random.uniform(-220, 220), (80, 240, 90), radius=5, life=0.5))
+
+            self._prev_weapon_world_pts = cur_world_pts
 
             # Fair Bullet-Hell Core Hurtbox (6px) + i-frames (0.8s) + GRAZE (+50)
             core_r = 6
@@ -573,6 +582,7 @@ class PygameDoodleBlade:
                         g._apply_player_damage(l_dmg, hand_center, now, label=f"LASER -{l_dmg}")
         else:
             g.slash_trail.clear()
+            self._prev_weapon_world_pts = None
 
         if g.boss.hp <= 0:
             if g.boss.form == 1:
@@ -709,7 +719,8 @@ class PygameDoodleBlade:
             surf.blit(rot, rot.get_rect(center=(640, 345)))
 
         draw_text(surf, el["gimmick_name"], (640, 566), size=20, color=RGB_YELLOW, align="center")
-        stats = f"HP {g.custom_weapon.max_hp}   |   ATK {g.custom_weapon.atk}   |   CRIT {int(round(g.custom_weapon.crit_chance * 100))}%"
+        pen_note = f"  (-{g.custom_weapon.size_penalty_pct}% ขนาดใหญ่)" if g.custom_weapon.size_penalty_pct > 0 else ""
+        stats = f"HP {g.custom_weapon.max_hp}   |   ATK {g.custom_weapon.atk}{pen_note}   |   CRIT {int(round(g.custom_weapon.crit_chance * 100))}%"
         draw_text(surf, stats, (640, 610), size=22, color=RGB_WHITE, align="center")
         cd = max(1, 3 - int(g.state_elapsed))
         draw_text(surf, f"GET READY... {cd}", (640, 658), size=24, color=RGB_CYAN, align="center")
@@ -929,13 +940,18 @@ class PygameDoodleBlade:
         for gift in g.bonus_gifts:
             if gift.alive:
                 pygame.draw.circle(surf, (80, 255, 110), (int(gift.x), int(gift.y)), gift.radius + 14, 2)
-        # Player Core (White 6px) + Blade Segment (Green) + Swept Segment (Yellow)
+        # Player Core (White 6px) + Exact Drawn Weapon Contour Hitbox (Green!)
         if g.hand_detected and index_pos:
             hx, hy = int(index_pos[0]), int(index_pos[1])
             pygame.draw.circle(surf, RGB_WHITE, (hx, hy), 6, 2)
-            hilt, tip = compute_blade_segment(index_pos, hand_angle, g.custom_weapon.reach)
-            pygame.draw.line(surf, (80, 255, 110), (int(hilt[0]), int(hilt[1])), (int(tip[0]), int(tip[1])), 3)
-            pygame.draw.circle(surf, (80, 255, 110), (int(tip[0]), int(tip[1])), 5)
+            sh = g.custom_weapon.sprite_rgba.shape[0]
+            w_cx, w_cy = index_pos[0], index_pos[1] - int(sh * 0.28)
+            if g.custom_weapon.contour_poly and len(g.custom_weapon.contour_poly) >= 3:
+                poly_world = transform_shape_points(g.custom_weapon.contour_poly, w_cx, w_cy, hand_angle, scale=0.72)
+                pygame.draw.polygon(surf, (80, 255, 110), [(int(x), int(y)) for x, y in poly_world], width=2)
+            pts_world = transform_shape_points(g.custom_weapon.shape_points, w_cx, w_cy, hand_angle, scale=0.72)
+            for wx, wy in pts_world:
+                pygame.draw.rect(surf, (130, 255, 150), (int(wx) - 3, int(wy) - 3, 6, 6))
             if len(g.slash_trail) >= 2:
                 prev = g.slash_trail[-2]
                 pygame.draw.line(surf, RGB_GOLD, (int(prev[0]), int(prev[1])), (hx, hy), 2)

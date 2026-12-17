@@ -54,3 +54,30 @@ def test_iframes_prevent_multi_hit_burst():
 def test_point_to_segment_distance_math():
     assert abs(point_to_segment_distance(5, 3, 0, 0, 10, 0) - 3.0) < 1e-6
     assert abs(point_to_segment_distance(-4, 3, 0, 0, 10, 0) - 5.0) < 1e-6
+
+
+def test_drawn_shape_hitbox_and_30pct_size_penalty_cap():
+    import cv2
+    import numpy as np
+    from src.entities.weapon import extract_weapon_from_canvas
+    from src.physics import transform_shape_points, swept_shape_hits_circle
+
+    # 1. Small compact dagger (length <= 220) -> 0% penalty
+    c_small = np.zeros((720, 1280, 3), dtype=np.uint8)
+    cv2.line(c_small, (640, 420), (640, 260), (0, 235, 255), 14)
+    w_small = extract_weapon_from_canvas(c_small, "FIRE")
+    assert w_small.size_penalty == 0.0
+    assert len(w_small.shape_points) >= 4
+    assert len(w_small.contour_poly) >= 3
+
+    # 2. Giant full-canvas scythe (length > 700) -> capped strictly at 30% max penalty!
+    c_huge = np.zeros((720, 1280, 3), dtype=np.uint8)
+    cv2.line(c_huge, (200, 580), (900, 120), (0, 235, 255), 14)
+    w_huge = extract_weapon_from_canvas(c_huge, "FIRE")
+    assert abs(w_huge.size_penalty - 0.30) < 1e-6
+    assert w_huge.size_penalty_pct == 30
+
+    # 3. Shape points accurately hit where drawn and miss far away
+    world_pts = transform_shape_points(w_small.shape_points, 500, 300, 0.0, scale=0.72)
+    assert swept_shape_hits_circle(None, world_pts, 500, 300, 30.0) is True
+    assert swept_shape_hits_circle(None, world_pts, 900, 600, 30.0) is False
