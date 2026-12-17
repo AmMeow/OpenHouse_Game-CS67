@@ -100,3 +100,20 @@ def swept_shape_hits_circle(
             if point_to_segment_distance(circle_cx, circle_cy, px, py, cx, cy) <= hit_r:
                 return True
     return False
+
+
+def compute_weapon_center_for_grip(
+    hand_pos: Tuple[float, float],
+    grip_local: Tuple[float, float],
+    hand_angle_deg: float,
+    scale: float = 0.72,
+) -> Tuple[float, float]:
+    """Compute sprite center (cx, cy) so that grip_local lands exactly on hand_pos after rotation."""
+    rad = math.radians(hand_angle_deg)
+    cos_a = math.cos(rad)
+    sin_a = math.sin(rad)
+    gx = grip_local[0] * scale
+    gy = grip_local[1] * scale
+    rot_gx = gx * cos_a + gy * sin_a
+    rot_gy = -gx * sin_a + gy * cos_a
+    return (hand_pos[0] - rot_gx, hand_pos[1] - rot_gy)

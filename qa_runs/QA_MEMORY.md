@@ -62,3 +62,8 @@
 - **Defect Caught by Unit Test:** `cv2.CHAIN_APPROX_SIMPLE` compressed straight blades to 4 corners only, leaving gaps in the middle of the blade → switched to `cv2.CHAIN_APPROX_NONE` for uniform 28-point perimeter sampling.
 - **Screenshots Inspected:** `05_hitbox_debug.png`
 - **Result:** **PASS (0 Visual Defects)** — Green contour polygon and sample dots align pixel-for-pixel with the rotated custom-drawn sword!
+
+### Run #9 (2026-12-18) — Custom Grip Point Picker (`STATE_GRIP`) & Exact Pivot Rotation
+- **Unit Tests:** 16/16 PASSED (added `test_custom_grip_pivot_alignment` verifying 0px drift across angles)
+- **Screenshots Inspected:** `02b_grip_picker.png`, `05_hitbox_debug.png`
+- **Result:** **PASS (0 Visual Defects)** — Player can click/pinch anywhere on their drawn weapon to set the exact grip pivot; both rotated sprite and green contour hitbox pivot accurately around the chosen handle!

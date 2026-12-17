@@ -18,6 +18,7 @@ from src.config import (
     WINDOW_TITLE,
     STATE_TITLE,
     STATE_FORGE,
+    STATE_GRIP,
     STATE_AWAKEN,
     STATE_BATTLE,
     STATE_VICTORY,
@@ -40,7 +41,7 @@ from src.entities.boss import BonusGift
 from src.entities.effects import Particle, FloatingText
 from src.game import DoodleBladeGame
 from src.leaderboard import DEFAULT_SCORES_PATH
-from src.physics import transform_shape_points, swept_shape_hits_circle
+from src.physics import compute_weapon_center_for_grip, transform_shape_points, swept_shape_hits_circle
 from src.tracking.base import TrackingFrame
 from src.ui.pygame_ui import (
     RANK_COLORS,
@@ -214,7 +215,9 @@ class PygameDoodleBlade:
         if g.state == STATE_TITLE:
             self._update_title_buttons(index_pos, is_pinching, now)
         elif g.state == STATE_FORGE:
-            self._update_forge(index_pos, is_pinching)
+            self._update_forge(index_pos, is_pinching, now)
+        elif g.state == STATE_GRIP:
+            self._update_grip(index_pos, is_pinching, now)
         elif g.state == STATE_AWAKEN:
             if g.state_elapsed >= 2.6:
                 g.state = STATE_BATTLE
@@ -279,6 +282,8 @@ class PygameDoodleBlade:
             self._render_title(surf, index_pos)
         elif g.state == STATE_FORGE:
             self._render_forge(surf, index_pos, is_pinching)
+        elif g.state == STATE_GRIP:
+            self._render_grip(surf, index_pos, is_pinching, now)
         elif g.state == STATE_AWAKEN:
             self._render_awaken(surf)
         elif g.state == STATE_BATTLE:
@@ -392,7 +397,7 @@ class PygameDoodleBlade:
             if self._can_ui_click(now):
                 g.reset_run()
 
-    def _update_forge(self, index_pos, is_pinching):
+    def _update_forge(self, index_pos, is_pinching, now: float):
         g = self.game
         elem_keys = list(ELEMENTS.keys())
         btn_w, btn_h, spacing = 250, 54, 16
@@ -445,7 +450,40 @@ class PygameDoodleBlade:
         if is_hover_clear and (is_pinching or g.mouse_down):
             g.reset_forge()
         elif is_hover_finish and (is_pinching or g.mouse_down):
-            g.activate_weapon_and_stats()
+            if self._can_ui_click(now):
+                g.enter_grip_select()
+
+    def _get_grip_preview_scale(self) -> float:
+        w = self.game.custom_weapon
+        if w is None:
+            return 1.0
+        sh, sw = w.sprite_rgba.shape[:2]
+        return min(430.0 / max(1, sw), 350.0 / max(1, sh), 1.35)
+
+    def _update_grip(self, index_pos, is_pinching, now: float):
+        g = self.game
+        if g.custom_weapon is None:
+            g.enter_grip_select()
+            return
+        if not (g.hand_detected and index_pos and (is_pinching or g.mouse_down)):
+            return
+        px, py = index_pos
+        # Pedestal box: (390, 125, 500, 420), center=(640, 335)
+        if 398 <= px <= 882 and 133 <= py <= 537:
+            sc = self._get_grip_preview_scale()
+            sh, sw = g.custom_weapon.sprite_rgba.shape[:2]
+            lx = max(-sw / 2.0, min(sw / 2.0, (px - 640.0) / sc))
+            ly = max(-sh / 2.0, min(sh / 2.0, (py - 335.0) / sc))
+            g.custom_weapon.grip_local = (float(lx), float(ly))
+        # Back button: (390, 572, 205, 52)
+        elif 390 <= px <= 595 and 572 <= py <= 624:
+            if self._can_ui_click(now):
+                g.state = STATE_FORGE
+                g.state_elapsed = 0.0
+        # Confirm button: (615, 572, 275, 52)
+        elif 615 <= px <= 890 and 572 <= py <= 624:
+            if self._can_ui_click(now):
+                g.activate_weapon_and_stats()
 
     def _update_battle(self, index_pos, hand_angle, dt, now):
         g = self.game
@@ -522,10 +560,10 @@ class PygameDoodleBlade:
             if len(g.slash_trail) > 9:
                 g.slash_trail.pop(0)
 
-            # Transform exact drawn weapon contour points to world space (matching rendered sprite!)
-            sh = g.custom_weapon.sprite_rgba.shape[0]
-            w_cx = hand_center[0]
-            w_cy = hand_center[1] - int(sh * 0.28)
+            # Transform exact drawn weapon contour points around player's chosen GRIP point!
+            w_cx, w_cy = compute_weapon_center_for_grip(
+                hand_center, g.custom_weapon.grip_local, hand_angle, scale=0.72
+            )
             cur_world_pts = transform_shape_points(g.custom_weapon.shape_points, w_cx, w_cy, hand_angle, scale=0.72)
 
             # Exact Drawn-Shape Swept Hitbox vs Boss (anti-tunneling!)
@@ -705,6 +743,45 @@ class PygameDoodleBlade:
             pygame.draw.rect(surf, col, (px - 14, py - 14, 28, 28), width=3)
             pygame.draw.rect(surf, RGB_WHITE if is_pinching else col, (px - 5, py - 5, 10, 10))
 
+    def _render_grip(self, surf, index_pos, is_pinching, now: float):
+        """8-Bit Grip Point Selector screen between FORGE and AWAKEN."""
+        g = self.game
+        self._ensure_weapon_surface()
+        el = g.custom_weapon.element_data
+
+        draw_text(surf, "SELECT GRIP POINT  (เลือกจุดที่มือจับอาวุธ)", (640, 56), size=30, color=RGB_GOLD, align="center")
+        draw_text(surf, "คลิกหรือจีบนิ้วลงบนตัวอาวุธเพื่อย้ายจุดจับ  •  กด [SPACE] เพื่อยืนยัน", (640, 96), size=18, color=RGB_CYAN, align="center")
+
+        # 8-Bit Pedestal Box
+        draw_arcade_panel(surf, (390, 125, 500, 420), bg_rgba=(14, 16, 30, 232), border_col=el["color_rgb"], corner_col=RGB_GOLD)
+
+        sc = self._get_grip_preview_scale()
+        if self._weapon_surface is not None:
+            sw, sh = self._weapon_surface.get_size()
+            scaled = pygame.transform.scale(self._weapon_surface, (max(10, int(sw * sc)), max(10, int(sh * sc))))
+            surf.blit(scaled, scaled.get_rect(center=(640, 335)))
+
+        # Glowing 8-Bit Grip Point Marker on the weapon!
+        gx_local, gy_local = g.custom_weapon.grip_local
+        gx_scr = int(640 + gx_local * sc)
+        gy_scr = int(335 + gy_local * sc)
+        pulse = 18 + int(math.sin(now * 9.0) * 3)
+        pygame.draw.rect(surf, RGB_GOLD, (gx_scr - pulse, gy_scr - pulse, pulse * 2, pulse * 2), width=3)
+        pygame.draw.rect(surf, RGB_WHITE, (gx_scr - 10, gy_scr - 2, 20, 4))
+        pygame.draw.rect(surf, RGB_WHITE, (gx_scr - 2, gy_scr - 10, 4, 20))
+        draw_text(surf, "GRIP", (gx_scr, gy_scr + pulse + 14), size=14, color=RGB_GOLD, align="center")
+
+        # Back & Confirm Buttons
+        hover_b = bool(g.hand_detected and index_pos and 390 <= index_pos[0] <= 595 and 572 <= index_pos[1] <= 624)
+        hover_c = bool(g.hand_detected and index_pos and 615 <= index_pos[0] <= 890 and 572 <= index_pos[1] <= 624)
+        draw_pixel_button(surf, (390, 572, 205, 52), "วาดใหม่ [BACK]", bg_col=(185, 28, 28) if hover_b else (120, 28, 38), border_col=RGB_WHITE, font_size=18)
+        draw_pixel_button(surf, (615, 572, 275, 52), "ยืนยันจุดจับ [SPACE]", bg_col=(34, 197, 94) if hover_c else (22, 138, 66), border_col=RGB_GOLD, font_size=19)
+
+        if g.hand_detected and index_pos:
+            px, py = int(index_pos[0]), int(index_pos[1])
+            pygame.draw.rect(surf, RGB_GOLD, (px - 10, py - 10, 20, 20), width=3)
+            pygame.draw.rect(surf, RGB_WHITE if is_pinching else RGB_GOLD, (px - 3, py - 3, 6, 6))
+
     def _render_awaken(self, surf):
         g = self.game
         self._ensure_weapon_surface()
@@ -854,7 +931,10 @@ class PygameDoodleBlade:
                 sw, sh = self._weapon_surface.get_size()
                 scaled = pygame.transform.scale(self._weapon_surface, (max(10, int(sw * 0.72)), max(10, int(sh * 0.72))))
                 rot = pygame.transform.rotate(scaled, hand_angle)
-                surf.blit(rot, rot.get_rect(center=(index_pos[0], index_pos[1] - int(sh * 0.28))))
+                w_cx, w_cy = compute_weapon_center_for_grip(
+                    index_pos, g.custom_weapon.grip_local, hand_angle, scale=0.72
+                )
+                surf.blit(rot, rot.get_rect(center=(int(w_cx), int(w_cy))))
 
             # 8-Bit Pixel Dodge Core Crosshair (blinks during 0.8s i-frames!)
             hx, hy = int(index_pos[0]), int(index_pos[1])
@@ -944,8 +1024,9 @@ class PygameDoodleBlade:
         if g.hand_detected and index_pos:
             hx, hy = int(index_pos[0]), int(index_pos[1])
             pygame.draw.circle(surf, RGB_WHITE, (hx, hy), 6, 2)
-            sh = g.custom_weapon.sprite_rgba.shape[0]
-            w_cx, w_cy = index_pos[0], index_pos[1] - int(sh * 0.28)
+            w_cx, w_cy = compute_weapon_center_for_grip(
+                index_pos, g.custom_weapon.grip_local, hand_angle, scale=0.72
+            )
             if g.custom_weapon.contour_poly and len(g.custom_weapon.contour_poly) >= 3:
                 poly_world = transform_shape_points(g.custom_weapon.contour_poly, w_cx, w_cy, hand_angle, scale=0.72)
                 pygame.draw.polygon(surf, (80, 255, 110), [(int(x), int(y)) for x, y in poly_world], width=2)

@@ -81,3 +81,16 @@ def test_drawn_shape_hitbox_and_30pct_size_penalty_cap():
     world_pts = transform_shape_points(w_small.shape_points, 500, 300, 0.0, scale=0.72)
     assert swept_shape_hits_circle(None, world_pts, 500, 300, 30.0) is True
     assert swept_shape_hits_circle(None, world_pts, 900, 600, 30.0) is False
+
+
+def test_custom_grip_pivot_alignment():
+    from src.physics import compute_weapon_center_for_grip, transform_shape_points
+
+    hand = (640.0, 500.0)
+    grip_local = (25.0, 80.0)
+    for angle in (0.0, 35.0, -70.0, 145.0):
+        w_cx, w_cy = compute_weapon_center_for_grip(hand, grip_local, angle, scale=0.72)
+        # Transforming the grip point itself must land EXACTLY on the hand position!
+        world_grip = transform_shape_points([grip_local], w_cx, w_cy, angle, scale=0.72)[0]
+        assert abs(world_grip[0] - hand[0]) < 1e-5
+        assert abs(world_grip[1] - hand[1]) < 1e-5

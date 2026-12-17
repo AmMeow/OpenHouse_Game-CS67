@@ -27,6 +27,7 @@ from src.config import (
     RGB_PURPLE,
     STATE_TITLE,
     STATE_FORGE,
+    STATE_GRIP,
     STATE_AWAKEN,
     STATE_BATTLE,
     STATE_VICTORY,
@@ -178,8 +179,18 @@ class DoodleBladeGame:
         self.state = STATE_FORGE
         self.state_elapsed = 0.0
 
-    def activate_weapon_and_stats(self):
+    def enter_grip_select(self):
+        """Extract drawn weapon and let player pick exact hand grip point before awakening."""
         self.custom_weapon = extract_weapon_from_canvas(self.draw_canvas, self.current_element)
+        self.player_max_hp = self.custom_weapon.max_hp
+        self.player_hp = self.player_max_hp
+        self.state = STATE_GRIP
+        self.state_elapsed = 0.0
+        self.sound.play("shield")
+
+    def activate_weapon_and_stats(self):
+        if self.custom_weapon is None or self.state != STATE_GRIP:
+            self.custom_weapon = extract_weapon_from_canvas(self.draw_canvas, self.current_element)
         self.player_max_hp = self.custom_weapon.max_hp
         self.player_hp = self.player_max_hp
         self.ice_shield_ready = self.current_element == "ICE"
@@ -261,7 +272,16 @@ class DoodleBladeGame:
             if self.state in (STATE_TITLE, STATE_VICTORY, STATE_GAMEOVER):
                 self.reset_run()
             elif self.state == STATE_FORGE:
+                self.enter_grip_select()
+            elif self.state == STATE_GRIP:
                 self.activate_weapon_and_stats()
+        elif key in (13, 10):
+            if self.state == STATE_GRIP:
+                self.activate_weapon_and_stats()
+        elif key == 8:  # BACKSPACE goes back from GRIP -> FORGE
+            if self.state == STATE_GRIP:
+                self.state = STATE_FORGE
+                self.state_elapsed = 0.0
         elif key in (ord("d"), ord("D"), 9):  # D or TAB toggles difficulty on TITLE
             if self.state == STATE_TITLE:
                 self.toggle_difficulty()

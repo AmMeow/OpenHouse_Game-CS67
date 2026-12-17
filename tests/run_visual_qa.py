@@ -78,8 +78,15 @@ def run_qa():
         surf = tick(2)
     save_shot("02_forge_drawing.png", surf)
 
+    # 2b. GRIP PICKER (pick grip on sword handle!)
+    g.handle_key(ord(" "))  # FORGE -> GRIP
+    tracker.set_state(True, (640, 445), is_pinching=True)
+    surf = tick(3)
+    save_shot("02b_grip_picker.png", surf)
+
     # 3. AWAKEN
-    g.handle_key(ord(" "))
+    tracker.set_state(True, (640, 445), is_pinching=False)
+    g.handle_key(ord(" "))  # GRIP -> AWAKEN
     surf = tick(12)
     save_shot("03_awaken.png", surf)
 

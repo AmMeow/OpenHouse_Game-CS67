@@ -3,6 +3,7 @@
   "states_visited": [
     "TITLE",
     "FORGE",
+    "GRIP",
     "AWAKEN",
     "BATTLE",
     "VICTORY",
@@ -11,6 +12,7 @@
   "screenshots": [
     "01_title.png",
     "02_forge_drawing.png",
+    "02b_grip_picker.png",
     "03_awaken.png",
     "04_battle_stage1.png",
     "05_hitbox_debug.png",

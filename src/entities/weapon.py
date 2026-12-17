@@ -16,6 +16,9 @@ class CustomWeapon:
         self.length_px = length_px
         self.shape_points = shape_points if shape_points else [(0.0, 0.0)]
         self.contour_poly = contour_poly if contour_poly else []
+        # Local grip point (gx, gy) relative to sprite center (default: lower handle)
+        sh = sprite_rgba.shape[0] if sprite_rgba is not None else 200
+        self.grip_local = (0.0, float(sh) * 0.32)
 
         base_atk = 24 + int(min(stroke_count, 1500) / 45) + self.element_data.get("atk_bonus", 0)
         calc_atk = (base_atk * 0.80 if self.element_key == "TOXIC" else base_atk) * 0.85
