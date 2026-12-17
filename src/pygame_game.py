@@ -7,7 +7,9 @@
 """
 
 import math
+import os
 import random
+import time
 import cv2
 import numpy as np
 import pygame
@@ -21,9 +23,11 @@ from src.config import (
     STATE_GRIP,
     STATE_AWAKEN,
     STATE_BATTLE,
+    STATE_PHOTO,
     STATE_VICTORY,
     STATE_GAMEOVER,
     ELEMENTS,
+    FORGE_PALETTE,
     RGB_WHITE,
     RGB_GOLD,
     RGB_YELLOW,
@@ -45,6 +49,8 @@ from src.physics import compute_weapon_center_for_grip, transform_shape_points, 
 from src.tracking.base import TrackingFrame
 from src.ui.pygame_ui import (
     RANK_COLORS,
+    PROJECT_ROOT,
+    load_cached_thumb,
     draw_text,
     draw_rank_badge_text,
     draw_arcade_panel,
@@ -106,6 +112,8 @@ class PygameDoodleBlade:
         self._prev_weapon_world_pts = None
         self._cached_weapon_ref = None
         self._weapon_surface = None
+        self._snap_requested = False
+        self._victory_photo_surface = None
         bg = self.assets.get("bg")
         if bg is not None:
             self._soft_bg = bg.copy()
@@ -188,6 +196,9 @@ class PygameDoodleBlade:
             if event.key == pygame.K_BACKSPACE:
                 return self.game.handle_key(8)
             if event.key == pygame.K_SPACE:
+                if self.game.state == STATE_PHOTO:
+                    self._snap_requested = True
+                    return True
                 return self.game.handle_key(ord(" "))
             if event.unicode and len(event.unicode) == 1 and 32 <= ord(event.unicode) <= 126:
                 return self.game.handle_key(ord(event.unicode))
@@ -225,11 +236,14 @@ class PygameDoodleBlade:
                 g.last_boss_attack_time = now
                 g.next_gift_time = now + 6.5
         elif g.state == STATE_BATTLE:
-            if g.hitstop_timer > 0:
-                g.hitstop_timer = max(0.0, g.hitstop_timer - dt)
-            else:
-                g.battle_time += dt
-                self._update_battle(index_pos, hand_angle, dt, now)
+            g.battle_time += dt
+            self._update_battle(index_pos, hand_angle, dt, now)
+        elif g.state == STATE_PHOTO:
+            g.photo_countdown = max(0.0, g.photo_countdown - dt)
+            if g.hand_detected and index_pos and (is_pinching or g.mouse_down):
+                px, py = index_pos
+                if 500 <= px <= 780 and 630 <= py <= 684:
+                    self._snap_requested = True
         elif g.state in (STATE_VICTORY, STATE_GAMEOVER):
             self._update_end_buttons(index_pos, is_pinching, now)
 
@@ -247,7 +261,7 @@ class PygameDoodleBlade:
         # Auto-switch BGM track based on current state & boss stage
         if g.state == STATE_BATTLE:
             self.music.play_track("bgm_boss2" if g.boss.form == 2 else "bgm_boss1")
-        elif g.state == STATE_VICTORY:
+        elif g.state in (STATE_VICTORY, STATE_PHOTO):
             self.music.play_track("bgm_victory")
         else:
             self.music.play_track("bgm_menu")
@@ -288,6 +302,8 @@ class PygameDoodleBlade:
             self._render_awaken(surf)
         elif g.state == STATE_BATTLE:
             self._render_battle(surf, index_pos, hand_angle, now)
+        elif g.state == STATE_PHOTO:
+            self._render_photo_booth(surf, raw_bgr_frame, index_pos, hand_angle, now)
         elif g.state in (STATE_VICTORY, STATE_GAMEOVER):
             self._render_end_screen(surf)
 
@@ -306,7 +322,7 @@ class PygameDoodleBlade:
             draw_text(surf, ft.text, (ft.x, ft.y), size=ft.font_size, color=col, align="center")
 
         # Top-Left 8-Bit Master Volume Slider (shown on TITLE, BATTLE, VICTORY, GAMEOVER)
-        if g.state != STATE_FORGE:
+        if g.state not in (STATE_FORGE, STATE_PHOTO):
             self._render_volume_slider(surf)
 
         # Gentle Screen Shake (battle only)
@@ -412,6 +428,7 @@ class PygameDoodleBlade:
                     g.current_element = k
                     g.player_max_hp = ELEMENTS[k]["max_hp"]
                     g.player_hp = g.player_max_hp
+                    g.set_brush_color(ELEMENTS[k]["color_rgb"], ELEMENTS[k]["color_bgr"])
 
         gx, gy, guide_w, guide_h = start_x, 86, total_btn_w, 502
         finish_w, finish_h = 224, 52
@@ -420,6 +437,20 @@ class PygameDoodleBlade:
         clear_w, clear_h = 148, 52
         clear_x = finish_x - clear_w - 12
         clear_y = finish_y
+        eraser_x, eraser_y, eraser_w, eraser_h = gx + 394, finish_y, 136, 52
+
+        # Check 8-Color Palette Swatches (x = gx + 18, y = 524, 38x38 each)
+        in_toolbar = bool(g.hand_detected and index_pos and index_pos[1] >= 510)
+        if in_toolbar and (is_pinching or g.mouse_down):
+            px, py = index_pos
+            for idx, (_cname, c_rgb, c_bgr) in enumerate(FORGE_PALETTE):
+                sx = gx + 18 + idx * 46
+                sy = 524
+                if sx <= px <= sx + 38 and sy <= py <= sy + 38:
+                    g.set_brush_color(c_rgb, c_bgr)
+            if eraser_x <= px <= eraser_x + eraser_w and eraser_y <= py <= eraser_y + eraser_h:
+                if self._can_ui_click(now):
+                    g.eraser_mode = not g.eraser_mode
 
         is_hover_finish = bool(
             g.hand_detected
@@ -434,13 +465,16 @@ class PygameDoodleBlade:
             and clear_y <= index_pos[1] <= clear_y + clear_h
         )
 
-        elem_bgr = ELEMENTS[g.current_element]["color_bgr"]
         if g.hand_detected and index_pos:
-            in_canvas = gx + 6 <= index_pos[0] <= gx + guide_w - 6 and gy + 6 <= index_pos[1] <= gy + guide_h - 6
+            in_canvas = gx + 6 <= index_pos[0] <= gx + guide_w - 6 and gy + 6 <= index_pos[1] <= 508
             if is_pinching and in_canvas and not is_hover_finish and not is_hover_clear:
                 if g.prev_finger_pos is not None:
-                    cv2.line(g.draw_canvas, g.prev_finger_pos, index_pos, elem_bgr, 14)
-                    cv2.circle(g.draw_canvas, index_pos, 7, elem_bgr, -1)
+                    if g.eraser_mode:
+                        cv2.line(g.draw_canvas, g.prev_finger_pos, index_pos, (0, 0, 0), 34)
+                        cv2.circle(g.draw_canvas, index_pos, 17, (0, 0, 0), -1)
+                    else:
+                        cv2.line(g.draw_canvas, g.prev_finger_pos, index_pos, g.brush_color_bgr, 14)
+                        cv2.circle(g.draw_canvas, index_pos, 7, g.brush_color_bgr, -1)
                 g.prev_finger_pos = index_pos
             else:
                 g.prev_finger_pos = None
@@ -632,8 +666,19 @@ class PygameDoodleBlade:
                 g.floating_texts.append(FloatingText("STAGE 2! KRAMPUS SANTA", CANVAS_WIDTH // 2, 290, color=RGB_GOLD, font_size=28, duration=2.0))
                 g.floating_texts.append(FloatingText(f"+{heal} HP", 180, CANVAS_HEIGHT - 105, color=RGB_GREEN, font_size=22, duration=1.5))
             else:
-                g._enter_end_screen(victory=True)
+                # Save weapon thumbnail & enter Victory Photo Booth!
+                self._save_weapon_thumbnail()
+                self._victory_photo_surface = None
+                self._snap_requested = False
+                g.floating_texts.clear()
+                g.particles.clear()
+                g.photo_countdown = 3.0
+                g.state = STATE_PHOTO
+                g.state_elapsed = 0.0
+                g.sound.play("fanfare")
         elif g.player_hp <= 0:
+            self._save_weapon_thumbnail()
+            self._victory_photo_surface = None
             g._enter_end_screen(victory=False)
 
     # -------------------- RENDERERS --------------------
@@ -720,11 +765,25 @@ class PygameDoodleBlade:
         draw_surf.set_colorkey((0, 0, 0))
         surf.blit(draw_surf, (0, 0))
 
-        # 8-Bit Clear & Finish touch buttons
+        # 8-Bit Color Palette Swatches + Eraser [E] + Clear + Finish
         fw, fh = 224, 52
         fx, fy = gx + gw - fw - 18, gy + gh - fh - 18
         cw, ch = 148, 52
         cx_btn, cy_btn = fx - cw - 12, fy
+        ex_btn, ey_btn, ew, eh = gx + 394, fy, 136, 52
+
+        for idx, (_cname, c_rgb, _c_bgr) in enumerate(FORGE_PALETTE):
+            sx = gx + 18 + idx * 46
+            sy = 524
+            is_sel = (not g.eraser_mode) and (g.brush_color_rgb == c_rgb)
+            pygame.draw.rect(surf, (8, 8, 14), (sx + 3, sy + 3, 38, 38))
+            pygame.draw.rect(surf, c_rgb, (sx, sy, 38, 38))
+            pygame.draw.rect(surf, RGB_WHITE if is_sel else (45, 52, 75), (sx, sy, 38, 38), width=4 if is_sel else 2)
+
+        e_bg = (56, 189, 248) if g.eraser_mode else (45, 52, 78)
+        e_txt = (10, 14, 24) if g.eraser_mode else RGB_WHITE
+        draw_pixel_button(surf, (ex_btn, ey_btn, ew, eh), "ยางลบ [E]", bg_col=e_bg, border_col=RGB_WHITE if g.eraser_mode else RGB_GOLD, text_col=e_txt, font_size=17)
+
         hover_c = bool(g.hand_detected and index_pos and cx_btn <= index_pos[0] <= cx_btn + cw and cy_btn <= index_pos[1] <= cy_btn + ch)
         hover_f = bool(g.hand_detected and index_pos and fx <= index_pos[0] <= fx + fw and fy <= index_pos[1] <= fy + fh)
         draw_pixel_button(surf, (cx_btn, cy_btn, cw, ch), "ล้าง [CLEAR]", bg_col=(185, 28, 28) if hover_c else (120, 28, 38), border_col=RGB_WHITE, font_size=17)
@@ -734,14 +793,18 @@ class PygameDoodleBlade:
         cur = ELEMENTS[g.current_element]
         draw_arcade_panel(surf, (gx, 600, gw, 98), bg_rgba=(18, 22, 38, 232), border_col=RGB_GOLD, corner_col=(230, 57, 70), corner_len=14)
         draw_text(surf, f"[{cur['tag']}] {cur['name_th']}  |  {cur['desc']}", (CANVAS_WIDTH // 2, 628), size=18, color=cur["color_rgb"], align="center")
-        draw_text(surf, "จีบนิ้ว = วาดอาวุธ   |   [1-4] เปลี่ยนธาตุ   |   [C] ล้าง   |   [SPACE] เสกอาวุธ", (CANVAS_WIDTH // 2, 668), size=17, color=RGB_GOLD, align="center")
+        draw_text(surf, "จีบนิ้ว = วาด   •   แตะแถบสีเพื่อเปลี่ยนสี   •   [E] ยางลบ   •   [C] ล้าง   •   [SPACE] ไปต่อ", (CANVAS_WIDTH // 2, 668), size=16, color=RGB_GOLD, align="center")
 
-        # 8-Bit Pixel Crosshair Cursor
+        # 8-Bit Pixel Crosshair / Eraser Cursor
         if g.hand_detected and index_pos:
-            col = cur["color_rgb"]
             px, py = int(index_pos[0]), int(index_pos[1])
-            pygame.draw.rect(surf, col, (px - 14, py - 14, 28, 28), width=3)
-            pygame.draw.rect(surf, RGB_WHITE if is_pinching else col, (px - 5, py - 5, 10, 10))
+            if g.eraser_mode:
+                pygame.draw.rect(surf, RGB_WHITE, (px - 17, py - 17, 34, 34), width=3)
+                pygame.draw.rect(surf, RGB_CYAN, (px - 13, py - 13, 26, 26), width=2)
+            else:
+                col = g.brush_color_rgb
+                pygame.draw.rect(surf, col, (px - 14, py - 14, 28, 28), width=3)
+                pygame.draw.rect(surf, RGB_WHITE if is_pinching else col, (px - 5, py - 5, 10, 10))
 
     def _render_grip(self, surf, index_pos, is_pinching, now: float):
         """8-Bit Grip Point Selector screen between FORGE and AWAKEN."""
@@ -1038,8 +1101,73 @@ class PygameDoodleBlade:
                 pygame.draw.line(surf, RGB_GOLD, (int(prev[0]), int(prev[1])), (hx, hy), 2)
         draw_text(surf, "[H] HITBOX DEBUG: ON", (22, 62), size=14, color=RGB_GREEN)
 
+    def _save_weapon_thumbnail(self):
+        """Save player's drawn 8-bit weapon PNG into data/gallery/ for End Screen & Leaderboard."""
+        self._ensure_weapon_surface()
+        if self._weapon_surface is None:
+            return
+        gallery_dir = os.path.join(PROJECT_ROOT, "data", "gallery")
+        os.makedirs(gallery_dir, exist_ok=True)
+        stamp = f"{int(time.time() * 1000)}_{random.randint(10, 99)}"
+        rel = os.path.join("data", "gallery", f"weapon_{stamp}.png")
+        full = os.path.join(PROJECT_ROOT, rel)
+        try:
+            pygame.image.save(self._weapon_surface, full)
+            self.game.saved_weapon_path = rel
+        except Exception:
+            self.game.saved_weapon_path = ""
+
+    def _render_photo_booth(self, surf, raw_bgr_frame, index_pos, hand_angle, now: float):
+        """Victory Photo Booth: player poses holding their own 8-bit weapon, auto-snaps on 3-2-1!"""
+        g = self.game
+        self._ensure_weapon_surface()
+
+        # Draw bright, clear webcam feed (no dark film!) so the Victory Photo looks great!
+        if raw_bgr_frame is not None:
+            cam_resized = cv2.resize(raw_bgr_frame, (CANVAS_WIDTH, CANVAS_HEIGHT))
+            surf.blit(bgr_to_pygame_surface(cam_resized, alpha=255), (0, 0))
+
+        # Draw the player's 8-bit weapon held in their hand!
+        pose_pos = index_pos if (g.hand_detected and index_pos) else g.last_valid_hand_pos
+        if self._weapon_surface is not None:
+            sw, sh = self._weapon_surface.get_size()
+            scaled = pygame.transform.scale(self._weapon_surface, (max(10, int(sw * 0.85)), max(10, int(sh * 0.85))))
+            rot = pygame.transform.rotate(scaled, hand_angle)
+            w_cx, w_cy = compute_weapon_center_for_grip(pose_pos, g.custom_weapon.grip_local, hand_angle, scale=0.85)
+            surf.blit(rot, rot.get_rect(center=(int(w_cx), int(w_cy))))
+
+        # Capture clean photo BEFORE drawing countdown/buttons!
+        if g.photo_countdown <= 0.0 or self._snap_requested:
+            gallery_dir = os.path.join(PROJECT_ROOT, "data", "gallery")
+            os.makedirs(gallery_dir, exist_ok=True)
+            stamp = f"{int(time.time() * 1000)}_{random.randint(10, 99)}"
+            rel = os.path.join("data", "gallery", f"photo_{stamp}.png")
+            full = os.path.join(PROJECT_ROOT, rel)
+            snap_thumb = pygame.transform.scale(surf, (320, 180))
+            try:
+                pygame.image.save(snap_thumb, full)
+                g.saved_photo_path = rel
+                self._victory_photo_surface = snap_thumb.copy()
+            except Exception:
+                g.saved_photo_path = ""
+            self._snap_requested = False
+            g.sound.play("bonus")
+            g._enter_end_screen(victory=True)
+            return
+
+        # Festive 8-bit Photo Booth Frame Overlay
+        pygame.draw.rect(surf, RGB_GOLD, (24, 24, CANVAS_WIDTH - 48, CANVAS_HEIGHT - 48), width=6)
+        pygame.draw.rect(surf, (230, 57, 70), (32, 32, CANVAS_WIDTH - 64, CANVAS_HEIGHT - 64), width=3)
+        draw_arcade_panel(surf, (300, 38, 680, 74), bg_rgba=(14, 16, 30, 220), border_col=RGB_GOLD, corner_col=(230, 57, 70))
+        draw_text(surf, "VICTORY PHOTO BOOTH! ชูอาวุธของคุณแล้วโพสท่าเลย!", (640, 75), size=24, color=RGB_GOLD, align="center")
+
+        cd_num = max(1, int(math.ceil(g.photo_countdown)))
+        draw_text(surf, str(cd_num), (640, 340), size=96, color=RGB_GOLD, align="center")
+        draw_pixel_button(surf, (500, 624, 280, 52), "ถ่ายเลย! [SPACE]", bg_col=(22, 163, 74), border_col=RGB_GOLD, font_size=22)
+
     def _render_end_screen(self, surf):
         g = self.game
+        self._ensure_weapon_surface()
         is_win = g.state == STATE_VICTORY
         info = g.final_score_info or {"total": 0, "rank": "C", "stage_pts": 0, "speed_pts": 0, "hp_pts": 0}
         bcol = RGB_GOLD if is_win else RGB_RED
@@ -1047,29 +1175,47 @@ class PygameDoodleBlade:
         draw_arcade_panel(surf, (744, 76, 488, 568), border_col=RGB_GOLD, corner_col=bcol)
 
         cx = 48 + 336
-        draw_text(surf, "MERRY VICTORY!" if is_win else "GAME OVER", (cx, 134), size=40, color=RGB_GOLD if is_win else RGB_RED, align="center")
+        draw_text(surf, "MERRY VICTORY!" if is_win else "GAME OVER", (cx, 120), size=36, color=RGB_GOLD if is_win else RGB_RED, align="center")
         r_str = info["rank"]
-        draw_rank_badge_text(surf, f"RANK  {r_str}", r_str, (cx, 206), size=48, align="center", elapsed=g.elapsed_time)
-        draw_text(surf, f"SCORE  {info['total']:,}", (cx, 272), size=30, color=RGB_WHITE, align="center")
+        draw_rank_badge_text(surf, f"RANK  {r_str}", r_str, (cx, 176), size=42, align="center", elapsed=g.elapsed_time)
+        draw_text(surf, f"SCORE  {info['total']:,}", (cx, 228), size=28, color=RGB_WHITE, align="center")
 
-        stats = f"เวลา {format_mmss(g.battle_time)}   •   Max Combo x{g.max_combo}   •   ดาเมจ {g.total_damage_dealt:,}"
-        draw_text(surf, stats, (cx, 330), size=18, color=RGB_CYAN, align="center")
+        # Showcase Strip: Drawn Weapon + Victory Photo!
+        show_y = 258
+        wpn_box = (96 if is_win and self._victory_photo_surface else cx - 44, show_y, 88, 88)
+        draw_arcade_panel(surf, wpn_box, bg_rgba=(10, 12, 24, 230), border_col=RGB_CYAN, corner_col=RGB_GOLD, corner_len=8)
+        if self._weapon_surface is not None:
+            sw, sh = self._weapon_surface.get_size()
+            sc = min(72.0 / max(1, sw), 72.0 / max(1, sh))
+            w_thumb = pygame.transform.scale(self._weapon_surface, (max(8, int(sw * sc)), max(8, int(sh * sc))))
+            surf.blit(w_thumb, w_thumb.get_rect(center=(wpn_box[0] + 44, wpn_box[1] + 44)))
+        draw_text(surf, "อาวุธของคุณ", (wpn_box[0] + 44, show_y + 98), size=13, color=RGB_CYAN, align="center")
+
+        if is_win and self._victory_photo_surface is not None:
+            ph_box = (512, show_y, 156, 88)
+            draw_arcade_panel(surf, ph_box, bg_rgba=(10, 12, 24, 230), border_col=RGB_GOLD, corner_col=(230, 57, 70), corner_len=8)
+            p_thumb = pygame.transform.scale(self._victory_photo_surface, (144, 78))
+            surf.blit(p_thumb, p_thumb.get_rect(center=(ph_box[0] + 78, ph_box[1] + 44)))
+            draw_text(surf, "ภาพผู้พิชิต!", (ph_box[0] + 78, show_y + 98), size=13, color=RGB_GOLD, align="center")
+
+        stats = f"เวลา {format_mmss(g.battle_time)}  •  Max Combo x{g.max_combo}  •  ดาเมจ {g.total_damage_dealt:,}"
+        draw_text(surf, stats, (cx, 386), size=17, color=RGB_CYAN, align="center")
         if is_win:
-            bonus = f"โบนัสเคลียร์ +{info['stage_pts']:,}   •   ความเร็ว +{info['speed_pts']:,}   •   HP +{info['hp_pts']:,}"
-            draw_text(surf, bonus, (cx, 366), size=16, color=RGB_GRAY, align="center")
+            bonus = f"เคลียร์ +{info['stage_pts']:,}  •  เร็ว +{info['speed_pts']:,}  •  HP +{info['hp_pts']:,}"
+            draw_text(surf, bonus, (cx, 414), size=15, color=RGB_GRAY, align="center")
         else:
-            draw_text(surf, f"ไปถึง STAGE {g.boss.form}/2 — ลองใหม่อีกรอบ!", (cx, 366), size=18, color=RGB_ORANGE, align="center")
+            draw_text(surf, f"ไปถึง STAGE {g.boss.form}/2 — ลองใหม่อีกรอบ!", (cx, 414), size=17, color=RGB_ORANGE, align="center")
 
         if not g.score_submitted:
-            draw_text(surf, "พิมพ์ชื่อผู้เล่น (A-Z / 0-9) แล้วกด [ENTER] บันทึกสถิติ", (cx, 438), size=18, color=RGB_GOLD, align="center")
-            pygame.draw.rect(surf, (10, 12, 24), (cx - 240, 468, 480, 56))
-            pygame.draw.rect(surf, RGB_GOLD, (cx - 240, 468, 480, 56), width=3)
+            draw_text(surf, "พิมพ์ชื่อผู้เล่น (A-Z / 0-9) แล้วกด [ENTER] บันทึกสถิติ", (cx, 452), size=17, color=RGB_GOLD, align="center")
+            pygame.draw.rect(surf, (10, 12, 24), (cx - 240, 476, 480, 52))
+            pygame.draw.rect(surf, RGB_GOLD, (cx - 240, 476, 480, 52), width=3)
             cur = "_" if int(g.elapsed_time * 3) % 2 == 0 else " "
             shown = g.player_name_input if g.player_name_input else "PLAYER"
-            draw_text(surf, f"{shown}{cur}", (cx, 496), size=26, color=RGB_WHITE if g.player_name_input else RGB_GRAY, align="center")
-            draw_text(surf, "[BACKSPACE] ลบตัวอักษร   •   [ENTER] บันทึกเข้า TOP 5", (cx, 558), size=16, color=RGB_GRAY, align="center")
+            draw_text(surf, f"{shown}{cur}", (cx, 502), size=25, color=RGB_WHITE if g.player_name_input else RGB_GRAY, align="center")
+            draw_text(surf, "[BACKSPACE] ลบ   •   [ENTER] บันทึกพร้อมรูปเข้า TOP 5", (cx, 558), size=15, color=RGB_GRAY, align="center")
         else:
-            draw_text(surf, f"บันทึกสถิติแล้ว! อันดับที่ #{g.last_submitted_pos}", (cx, 472), size=24, color=RGB_GREEN, align="center")
+            draw_text(surf, f"บันทึกสถิติแล้ว! อันดับที่ #{g.last_submitted_pos}", (cx, 476), size=23, color=RGB_GREEN, align="center")
             draw_pixel_button(surf, (cx - 180, 524, 360, 54), "กลับหน้าแรก [SPACE]", bg_col=(22, 163, 74), border_col=RGB_GOLD, font_size=22)
 
         draw_leaderboard_panel(

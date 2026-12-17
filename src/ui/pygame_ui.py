@@ -40,6 +40,32 @@ RAINBOW_PALETTE = [
 ]
 
 _font_cache = {}
+_thumb_cache = {}
+
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+
+
+def load_cached_thumb(rel_path: str, max_w: int, max_h: int):
+    if not rel_path:
+        return None
+    key = (rel_path, max_w, max_h)
+    if key in _thumb_cache:
+        return _thumb_cache[key]
+    full = rel_path if os.path.isabs(rel_path) else os.path.join(PROJECT_ROOT, rel_path.replace("/", os.sep))
+    if not os.path.exists(full):
+        _thumb_cache[key] = None
+        return None
+    try:
+        img = pygame.image.load(full).convert_alpha()
+        iw, ih = img.get_size()
+        sc = min(max_w / max(1, iw), max_h / max(1, ih))
+        nw, nh = max(4, int(iw * sc)), max(4, int(ih * sc))
+        surf = pygame.transform.scale(img, (nw, nh))
+        _thumb_cache[key] = surf
+        return surf
+    except Exception:
+        _thumb_cache[key] = None
+        return None
 
 
 def get_pg_font(size: int) -> pygame.font.Font:
@@ -220,12 +246,29 @@ def draw_leaderboard_panel(surface, rect_tuple, entries, highlight_entry=None, h
         r_str = entry.get("rank", "D")
         mid_y = ry + row_h // 2
 
-        draw_text(surface, f"#{pos_num}", (x + 32, mid_y), size=19, color=row_col, align="midleft")
-        draw_rank_badge_text(surface, f"[{r_str}]", r_str, (x + 74, mid_y), size=16, align="midleft", elapsed=elapsed)
-        draw_text(surface, entry.get("name", "PLAYER"), (x + 136, ry + row_h // 3), size=18, color=row_col, align="midleft")
-        sub = f"{entry.get('element', '')}  •  {format_mmss(entry.get('time_sec', 0))}"
-        draw_text(surface, sub, (x + 136, ry + row_h - 14), size=12, color=RGB_GRAY, align="midleft")
-        draw_text(surface, f"{int(entry.get('score', 0)):,}", (x + w - 32, mid_y), size=19, color=row_col, align="midright")
+        draw_text(surface, f"#{pos_num}", (x + 30, mid_y), size=18, color=row_col, align="midleft")
+        draw_rank_badge_text(surface, f"[{r_str}]", r_str, (x + 68, mid_y), size=15, align="midleft", elapsed=elapsed)
+
+        # Optional Victory Photo & Drawn Weapon mini thumbnails!
+        cur_x = x + 124
+        photo_surf = load_cached_thumb(entry.get("photo_img", ""), 48, row_h - 14)
+        if photo_surf is not None:
+            pr = photo_surf.get_rect(midleft=(cur_x, mid_y))
+            pygame.draw.rect(surface, RGB_GOLD, (pr.x - 2, pr.y - 2, pr.w + 4, pr.h + 4), width=2)
+            surface.blit(photo_surf, pr)
+            cur_x += pr.w + 8
+
+        wpn_surf = load_cached_thumb(entry.get("weapon_img", ""), 32, row_h - 14)
+        if wpn_surf is not None:
+            wr = wpn_surf.get_rect(midleft=(cur_x, mid_y))
+            pygame.draw.rect(surface, (55, 65, 95), (wr.x - 2, wr.y - 2, wr.w + 4, wr.h + 4))
+            surface.blit(wpn_surf, wr)
+            cur_x += wr.w + 8
+
+        draw_text(surface, entry.get("name", "PLAYER"), (cur_x, ry + row_h // 3), size=17, color=row_col, align="midleft")
+        sub = f"{entry.get('element', '')} • {format_mmss(entry.get('time_sec', 0))}"
+        draw_text(surface, sub, (cur_x, ry + row_h - 14), size=12, color=RGB_GRAY, align="midleft")
+        draw_text(surface, f"{int(entry.get('score', 0)):,}", (x + w - 30, mid_y), size=18, color=row_col, align="midright")
 
     for idx, entry in enumerate(entries[:5]):
         ry = y + 112 + idx * row_step

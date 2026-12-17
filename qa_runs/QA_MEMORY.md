@@ -67,3 +67,8 @@
 - **Unit Tests:** 16/16 PASSED (added `test_custom_grip_pivot_alignment` verifying 0px drift across angles)
 - **Screenshots Inspected:** `02b_grip_picker.png`, `05_hitbox_debug.png`
 - **Result:** **PASS (0 Visual Defects)** — Player can click/pinch anywhere on their drawn weapon to set the exact grip pivot; both rotated sprite and green contour hitbox pivot accurately around the chosen handle!
+
+### Run #10 (2026-12-18) — Forge Palette & Eraser, Victory Photo Booth, Leaderboard Thumbnails, Custom Santa 1 & 2, Zero Hitstop
+- **Unit Tests:** 16/16 PASSED
+- **Screenshots Inspected:** `02_forge_drawing.png`, `04_battle_stage1.png`, `06_battle_stage2.png`, `06b_victory_photo.png`, `07b_victory_submitted.png`
+- **Result:** **PASS (0 Visual Defects)** — All 8 Forge paint colors + Eraser, custom user-drawn Santa 1 & Angry Santa 2, Victory Photo Booth (`STATE_PHOTO`), End Screen weapon+photo showcase, and TOP 5 Leaderboard thumbnails all verified clean with smooth 60 FPS (Hitstop removed).

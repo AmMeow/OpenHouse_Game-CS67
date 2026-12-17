@@ -102,6 +102,8 @@ class LeaderboardManager:
         element: str,
         stage: int,
         time_sec: float,
+        weapon_img: str = "",
+        photo_img: str = "",
     ) -> Tuple[int, Dict[str, Any]]:
         clean_name = "".join(ch for ch in name.strip().upper() if ch.isalnum() or ch in (" ", "_", "-"))[:10]
         if not clean_name:
@@ -113,6 +115,8 @@ class LeaderboardManager:
             "element": str(element),
             "stage": int(stage),
             "time_sec": round(float(time_sec), 1),
+            "weapon_img": str(weapon_img or ""),
+            "photo_img": str(photo_img or ""),
             "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
         }
         self.entries.append(entry)

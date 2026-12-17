@@ -30,9 +30,11 @@ from src.config import (
     STATE_GRIP,
     STATE_AWAKEN,
     STATE_BATTLE,
+    STATE_PHOTO,
     STATE_VICTORY,
     STATE_GAMEOVER,
     ELEMENTS,
+    FORGE_PALETTE,
 )
 from src.audio import SoundManager
 from src.leaderboard import LeaderboardManager, calculate_arcade_score, DEFAULT_SCORES_PATH
@@ -72,8 +74,15 @@ class DoodleBladeGame:
 
         self.draw_canvas = np.zeros((CANVAS_HEIGHT, CANVAS_WIDTH, 3), dtype=np.uint8)
         self.current_element = "FIRE"
+        self.brush_color_bgr = ELEMENTS["FIRE"]["color_bgr"]
+        self.brush_color_rgb = ELEMENTS["FIRE"]["color_rgb"]
+        self.eraser_mode = False
         self.prev_finger_pos = None
         self.custom_weapon = None
+        self.saved_weapon_path = ""
+        self.saved_photo_path = ""
+        self.photo_countdown = 3.0
+        self.photo_flash_timer = 0.0
 
         self.player_max_hp = ELEMENTS[self.current_element]["max_hp"]
         self.player_hp = self.player_max_hp
@@ -141,10 +150,22 @@ class DoodleBladeGame:
     def reset_forge(self):
         self.draw_canvas = np.zeros((CANVAS_HEIGHT, CANVAS_WIDTH, 3), dtype=np.uint8)
         self.prev_finger_pos = None
+        self.eraser_mode = False
+
+    def set_brush_color(self, rgb, bgr):
+        self.brush_color_rgb = rgb
+        self.brush_color_bgr = bgr
+        self.eraser_mode = False
 
     def reset_run(self):
         """Clean full-run reset (prevents state leaks across restarts)."""
         self.reset_forge()
+        self.brush_color_bgr = ELEMENTS[self.current_element]["color_bgr"]
+        self.brush_color_rgb = ELEMENTS[self.current_element]["color_rgb"]
+        self.saved_weapon_path = ""
+        self.saved_photo_path = ""
+        self.photo_countdown = 3.0
+        self.photo_flash_timer = 0.0
         self.boss = SantaBoss()
         self.player_max_hp = ELEMENTS[self.current_element]["max_hp"]
         self.player_hp = self.player_max_hp
@@ -241,6 +262,8 @@ class DoodleBladeGame:
             element=self.custom_weapon.element_key if self.custom_weapon else self.current_element,
             stage=self.boss.form,
             time_sec=self.battle_time,
+            weapon_img=self.saved_weapon_path,
+            photo_img=self.saved_photo_path,
         )
         self.score_submitted = True
         self.last_submitted_pos = pos
@@ -293,6 +316,9 @@ class DoodleBladeGame:
         elif key in (ord("d"), ord("D"), 9):  # D or TAB toggles difficulty on TITLE
             if self.state == STATE_TITLE:
                 self.toggle_difficulty()
+        elif key in (ord("e"), ord("E")):
+            if self.state == STATE_FORGE:
+                self.eraser_mode = not self.eraser_mode
         elif key in (ord("c"), ord("C")):
             if self.state == STATE_FORGE:
                 self.reset_forge()
@@ -303,6 +329,7 @@ class DoodleBladeGame:
                 self.current_element = mapping[key]
                 self.player_max_hp = ELEMENTS[self.current_element]["max_hp"]
                 self.player_hp = self.player_max_hp
+                self.set_brush_color(ELEMENTS[self.current_element]["color_rgb"], ELEMENTS[self.current_element]["color_bgr"])
         return True
 
     def _resolve_input(self, tracking: TrackingFrame):
@@ -659,7 +686,6 @@ class DoodleBladeGame:
         if is_crit:
             self.sound.play("crit")
             self.trigger_shake(0.08, 3)
-            self.hitstop_timer = max(self.hitstop_timer, 0.04)
         else:
             self.sound.play_slash(self.combo_count)
 
@@ -704,7 +730,6 @@ class DoodleBladeGame:
             self.floating_texts.append(FloatingText(f"PIERCE -{dmg}", self.boss.cx - 85, max(170, self.boss.cy - 20), color=RGB_YELLOW, font_size=24))
         elif hit_result == "SHIELD_BROKEN":
             self.sound.play("shield")
-            self.hitstop_timer = max(self.hitstop_timer, 0.05)
             self.floating_texts.append(FloatingText("BARRIER BROKEN!", self.boss.cx, max(175, self.boss.cy - 20), color=RGB_CYAN, font_size=26))
         elif hit_result == "SHIELD_HIT":
             self.sound.play("shield")

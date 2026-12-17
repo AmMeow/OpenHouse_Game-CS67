@@ -40,8 +40,21 @@ STATE_FORGE = "FORGE"
 STATE_GRIP = "GRIP"
 STATE_AWAKEN = "AWAKEN"
 STATE_BATTLE = "BATTLE"
+STATE_PHOTO = "PHOTO"
 STATE_VICTORY = "VICTORY"
 STATE_GAMEOVER = "GAMEOVER"
+
+# 8-Bit Forge Paint Palette (name, RGB, BGR)
+FORGE_PALETTE = [
+    ("CRIMSON", (235, 55, 65), (65, 55, 235)),
+    ("ORANGE", (255, 130, 35), (35, 130, 255)),
+    ("GOLD", (255, 225, 45), (45, 225, 255)),
+    ("EMERALD", (70, 235, 95), (95, 235, 70)),
+    ("CYAN", (65, 220, 255), (255, 220, 65)),
+    ("PURPLE", (205, 95, 255), (255, 95, 205)),
+    ("WOOD", (165, 100, 45), (45, 100, 165)),
+    ("SILVER", (235, 240, 250), (250, 240, 235)),
+]
 
 # 4 Festive Elements (Balanced & matching UI descriptions exactly)
 ELEMENTS = {

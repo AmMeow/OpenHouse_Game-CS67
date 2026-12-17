@@ -14,7 +14,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 
 import pygame
-from src.config import STATE_BATTLE, STATE_VICTORY, STATE_GAMEOVER
+from src.config import STATE_BATTLE, STATE_PHOTO, STATE_VICTORY, STATE_GAMEOVER
 from src.pygame_game import PygameDoodleBlade
 from src.tracking.mock_tracker import MockScriptedTracker
 
@@ -125,7 +125,7 @@ def run_qa():
     surf = tick(8)
     save_shot("06_battle_stage2.png", surf)
 
-    # 6. VICTORY (SSS Rainbow Rank!)
+    # 6. VICTORY PHOTO BOOTH -> VICTORY (SSS Rainbow Rank + Photo & Weapon on Leaderboard!)
     g.boss.shield_active = False
     g.boss.hp = 0
     g.difficulty = "HARDCORE"
@@ -133,8 +133,15 @@ def run_qa():
     g.bonus_score = 1500
     g.max_combo = 22
     g.battle_time = 54.0
+    tracker.set_state(True, (640, 460), hand_angle=-15)
     surf = tick(2)
-    assert g.state == STATE_VICTORY
+    assert g.state == STATE_PHOTO, f"Expected PHOTO, got {g.state}"
+    save_shot("06b_victory_photo.png", surf)
+
+    # Trigger instant snap -> enters STATE_VICTORY with saved photo & weapon!
+    app._snap_requested = True
+    surf = tick(2)
+    assert g.state == STATE_VICTORY, f"Expected VICTORY, got {g.state}"
     for ch in "AMMEOW":
         g.handle_key(ord(ch))
     g.handle_key(13)
