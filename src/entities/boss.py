@@ -447,21 +447,21 @@ class SantaBoss:
     def draw_labels(self, pil_draw):
         bar_y = 52
         if self.form == 1:
-            boss_title = "[STAGE 1/2] ซานต้าทมิฬผู้ช่วงชิงของขวัญ (DARK SANTA CLAUS)"
+            boss_title = "STAGE 1/2  |  DARK SANTA"
             title_col = RGB_GOLD
         else:
-            boss_title = "[STAGE 2/2] มหาจอมมารซานต้าเหมันต์ (KRAMPUS SANTA OVERLORD)"
+            boss_title = "STAGE 2/2  |  KRAMPUS SANTA"
             title_col = RGB_PURPLE
 
-        draw_thai_centered(pil_draw, boss_title, CANVAS_WIDTH // 2, bar_y - 24, font_size=21, color=title_col)
+        draw_thai_centered(pil_draw, boss_title, CANVAS_WIDTH // 2, bar_y - 24, font_size=22, color=title_col)
         draw_thai_centered(
-            pil_draw, f"HP: {self.hp} / {self.max_hp}  [STAGE {self.form}/2]", CANVAS_WIDTH // 2, bar_y + 12, font_size=16, color=RGB_WHITE
+            pil_draw, f"{self.hp} / {self.max_hp}", CANVAS_WIDTH // 2, bar_y + 12, font_size=16, color=RGB_WHITE
         )
 
         if self.shield_active:
             draw_thai_centered(
                 pil_draw,
-                f"[FROST BARRIER] เกราะหิมะ: {self.shield_hp} / {self.shield_max}",
+                f"FROST BARRIER  {self.shield_hp} / {self.shield_max}",
                 CANVAS_WIDTH // 2,
                 bar_y + 52,
                 font_size=16,
@@ -470,9 +470,5 @@ class SantaBoss:
 
         if self.laser_state == "CHARGING":
             warn_y = 132 if self.shield_active else 108
-            msg = (
-                "[WARNING] ระวัง! ลำแสงดาวเหนือคู่กำลังชาร์จ! หลบด่วน!"
-                if self.form == 2
-                else "[WARNING] ระวัง! ลำแสงดาวเหนือกำลังชาร์จ! หลบด่วน!"
-            )
-            draw_thai_centered(pil_draw, msg, CANVAS_WIDTH // 2, warn_y, font_size=23, color=RGB_RED)
+            msg = "WARNING! ลำแสงคู่ — หลบด่วน!" if self.form == 2 else "WARNING! ลำแสงดาวเหนือ — หลบด่วน!"
+            draw_thai_centered(pil_draw, msg, CANVAS_WIDTH // 2, warn_y, font_size=22, color=RGB_RED)

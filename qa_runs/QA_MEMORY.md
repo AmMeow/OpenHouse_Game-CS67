@@ -28,3 +28,8 @@
 - **Logic Tests:** 6/6 PASSED
 - **Screenshots Re-Inspected:** `04_battle_stage1.png`, `05_battle_laser_charge.png`, `06_battle_stage2.png`, `07_victory.png`
 - **Result:** **PASS (0 Critical / 0 Visual Defects)** — All 3 visual bugs from Run #1 verified fixed!
+
+### Run #3 (2026-12-17) — Phase A: Arcade Score, TOP 5 Leaderboard & Calm UX/UI
+- **Unit Tests:** 9/9 PASSED (`test_game_logic.py` + `test_leaderboard.py`)
+- **Screenshots Inspected:** `01_title.png`, `04_battle_stage1.png`, `07a_victory_name_entry.png`, `07b_victory_submitted.png`
+- **Result:** **PASS (0 Visual Defects)** — 2-column Arcade Title & Victory screens, name entry box, live Top 5 highlight, and top-right Score/Time HUD all aligned cleanly with zero overlap.

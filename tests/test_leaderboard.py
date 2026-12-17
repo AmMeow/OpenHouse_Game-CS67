@@ -1,0 +1,76 @@
+"""Unit tests for Arcade Score, Rank, Leaderboard persistence, and Name Entry."""
+
+import os
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+from src.leaderboard import LeaderboardManager, calculate_arcade_score
+from src.game import DoodleBladeGame
+from src.config import STATE_VICTORY, STATE_FORGE
+
+
+def test_arcade_score_and_ranks():
+    s_plus = calculate_arcade_score(
+        total_damage=5600, max_combo=20, clear_time_sec=50.0,
+        player_hp=100, player_max_hp=100, victory=True, stage_reached=2,
+    )
+    assert s_plus["rank"] == "S+"
+    assert s_plus["total"] >= 11000
+
+    c_loss = calculate_arcade_score(
+        total_damage=800, max_combo=2, clear_time_sec=25.0,
+        player_hp=0, player_max_hp=100, victory=False, stage_reached=1,
+    )
+    assert c_loss["rank"] == "C"
+    assert c_loss["speed_pts"] == 0
+    assert c_loss["hp_pts"] == 0
+
+
+def test_leaderboard_persistence_and_sorting():
+    with tempfile.TemporaryDirectory() as tmp:
+        db_path = os.path.join(tmp, "scores.json")
+        lb = LeaderboardManager(path=db_path)
+        lb.add_entry("ALICE", 7200, "A", "ICE", 2, 95.0)
+        lb.add_entry("BOB", 11500, "S+", "THUNDER", 2, 62.5)
+        lb.add_entry("CHARLIE", 9100, "S", "FIRE", 2, 80.0)
+
+        # Reload from disk
+        lb2 = LeaderboardManager(path=db_path)
+        top = lb2.get_top(5)
+        assert [e["name"] for e in top] == ["BOB", "CHARLIE", "ALICE"]
+        assert top[0]["score"] == 11500
+
+
+def test_game_name_entry_and_submit():
+    with tempfile.TemporaryDirectory() as tmp:
+        db_path = os.path.join(tmp, "scores.json")
+        game = DoodleBladeGame(sound_enabled=False, leaderboard_path=db_path)
+        game.reset_run()
+        game.activate_weapon_and_stats()
+        game.total_damage_dealt = 5600
+        game.max_combo = 15
+        game.battle_time = 65.0
+        game._enter_end_screen(victory=True)
+        assert game.state == STATE_VICTORY
+        assert not game.score_submitted
+
+        # Typing 'Q' during name entry should type 'Q', NOT quit!
+        for ch in "QUEEN":
+            assert game.handle_key(ord(ch)) is True
+        assert game.player_name_input == "QUEEN"
+
+        # Backspace removes 'N'
+        game.handle_key(8)
+        assert game.player_name_input == "QUEE"
+
+        # Enter submits score
+        game.handle_key(13)
+        assert game.score_submitted is True
+        assert game.last_submitted_pos == 1
+        assert game.leaderboard.get_top(1)[0]["name"] == "QUEE"
+
+        # After submitting, SPACE starts a new run
+        game.handle_key(ord(" "))
+        assert game.state == STATE_FORGE

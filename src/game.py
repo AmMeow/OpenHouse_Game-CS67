@@ -1,4 +1,4 @@
-"""Core Doodle Blade: Christmas Boss Battle engine (frame-rate independent & headless-testable)."""
+"""Core Doodle Blade: Christmas Boss Battle engine with Arcade Scoring & Leaderboard."""
 
 import math
 import random
@@ -14,7 +14,6 @@ from src.config import (
     COLOR_BORDER,
     COLOR_CRIMSON,
     COLOR_GOLD,
-    COLOR_CYAN,
     COLOR_GREEN,
     COLOR_RED,
     RGB_WHITE,
@@ -25,6 +24,7 @@ from src.config import (
     RGB_GREEN,
     RGB_GRAY,
     RGB_ORANGE,
+    RGB_PURPLE,
     STATE_TITLE,
     STATE_FORGE,
     STATE_AWAKEN,
@@ -34,6 +34,7 @@ from src.config import (
     ELEMENTS,
 )
 from src.audio import SoundManager
+from src.leaderboard import LeaderboardManager, calculate_arcade_score, DEFAULT_SCORES_PATH
 from src.tracking.base import TrackingFrame
 from src.entities.effects import Particle, FloatingText, Snowflake
 from src.entities.weapon import extract_weapon_from_canvas, overlay_weapon_on_frame
@@ -46,10 +47,24 @@ from src.ui.renderer import (
     draw_thai_centered,
 )
 
+RANK_COLORS = {
+    "S+": RGB_GOLD,
+    "S": RGB_YELLOW,
+    "A": RGB_CYAN,
+    "B": RGB_GREEN,
+    "C": RGB_ORANGE,
+}
+
+
+def format_mmss(seconds: float) -> str:
+    sec = max(0, int(seconds))
+    return f"{sec // 60:02d}:{sec % 60:02d}"
+
 
 class DoodleBladeGame:
-    def __init__(self, sound_enabled: bool = True):
+    def __init__(self, sound_enabled: bool = True, leaderboard_path: str = DEFAULT_SCORES_PATH):
         self.sound = SoundManager(enabled=sound_enabled)
+        self.leaderboard = LeaderboardManager(path=leaderboard_path)
         self.state = STATE_TITLE
         self.elapsed_time = 0.0
         self.state_elapsed = 0.0
@@ -66,16 +81,25 @@ class DoodleBladeGame:
         self.particles = []
         self.floating_texts = []
         self.slash_trail = []
-        self.snowflakes = [Snowflake() for _ in range(42)]
+        self.snowflakes = [Snowflake() for _ in range(36)]
 
-        # Timers (using internal game clock so headless simulation is deterministic!)
+        # Timers (internal game clock for deterministic headless simulation)
         self.last_hit_time = -10.0
         self.last_boss_attack_time = 0.0
         self.last_laser_tick = -10.0
+        self.battle_time = 0.0
+
+        # Arcade Scoring & Name Entry state
         self.total_damage_dealt = 0
         self.combo_count = 0
+        self.max_combo = 0
+        self.final_score_info = None
+        self.player_name_input = ""
+        self.score_submitted = False
+        self.last_submitted_pos = None
+        self.last_submitted_entry = None
 
-        # Screen shake for Game Feel
+        # Gentle Screen Shake (easy on the eyes)
         self.shake_timer = 0.0
         self.shake_intensity = 0
 
@@ -101,9 +125,10 @@ class DoodleBladeGame:
         elif event == cv2.EVENT_LBUTTONUP:
             self.mouse_down = False
 
-    def trigger_shake(self, duration: float = 0.16, intensity: int = 8):
-        self.shake_timer = max(self.shake_timer, duration)
-        self.shake_intensity = max(self.shake_intensity, intensity)
+    def trigger_shake(self, duration: float = 0.09, intensity: int = 3):
+        """Subtle, eye-friendly impact feedback."""
+        self.shake_timer = max(self.shake_timer, min(duration, 0.20))
+        self.shake_intensity = max(self.shake_intensity, min(intensity, 5))
 
     def reset_forge(self):
         self.draw_canvas = np.zeros((CANVAS_HEIGHT, CANVAS_WIDTH, 3), dtype=np.uint8)
@@ -116,14 +141,21 @@ class DoodleBladeGame:
         self.player_max_hp = ELEMENTS[self.current_element]["max_hp"]
         self.player_hp = self.player_max_hp
         self.combo_count = 0
+        self.max_combo = 0
         self.total_damage_dealt = 0
+        self.battle_time = 0.0
+        self.final_score_info = None
+        self.player_name_input = ""
+        self.score_submitted = False
+        self.last_submitted_pos = None
+        self.last_submitted_entry = None
         self.particles.clear()
         self.floating_texts.clear()
         self.slash_trail.clear()
         self.thunder_bolts.clear()
         self.boss_burn_timer = 0.0
         self.boss_poison_stacks = 0
-        self.ice_shield_ready = (self.current_element == "ICE")
+        self.ice_shield_ready = self.current_element == "ICE"
         self.last_hit_time = -10.0
         self.last_laser_tick = -10.0
         self.last_burn_tick = -10.0
@@ -137,7 +169,7 @@ class DoodleBladeGame:
         self.custom_weapon = extract_weapon_from_canvas(self.draw_canvas, self.current_element)
         self.player_max_hp = self.custom_weapon.max_hp
         self.player_hp = self.player_max_hp
-        self.ice_shield_ready = (self.current_element == "ICE")
+        self.ice_shield_ready = self.current_element == "ICE"
         self.boss_burn_timer = 0.0
         self.boss_poison_stacks = 0
         self.last_player_hurt_time = self.elapsed_time
@@ -146,9 +178,65 @@ class DoodleBladeGame:
         self.state_elapsed = 0.0
         self.sound.play("fanfare")
 
+    def _enter_end_screen(self, victory: bool):
+        self.floating_texts.clear()
+        self.particles.clear()
+        self.final_score_info = calculate_arcade_score(
+            total_damage=self.total_damage_dealt,
+            max_combo=self.max_combo,
+            clear_time_sec=self.battle_time,
+            player_hp=self.player_hp,
+            player_max_hp=self.player_max_hp,
+            victory=victory,
+            stage_reached=self.boss.form,
+        )
+        self.player_name_input = ""
+        self.score_submitted = False
+        self.last_submitted_pos = None
+        self.last_submitted_entry = None
+        self.state = STATE_VICTORY if victory else STATE_GAMEOVER
+        self.state_elapsed = 0.0
+        if victory:
+            self.sound.play("fanfare")
+
+    def submit_score(self):
+        if self.score_submitted or not self.final_score_info:
+            return
+        pos, entry = self.leaderboard.add_entry(
+            name=self.player_name_input or "PLAYER",
+            score=self.final_score_info["total"],
+            rank=self.final_score_info["rank"],
+            element=self.custom_weapon.element_key if self.custom_weapon else self.current_element,
+            stage=self.boss.form,
+            time_sec=self.battle_time,
+        )
+        self.score_submitted = True
+        self.last_submitted_pos = pos
+        self.last_submitted_entry = entry
+        self.sound.play("crit")
+
+    def get_live_score(self) -> int:
+        stage_bonus = 500 if self.boss.form >= 2 else 0
+        return self.total_damage_dealt + self.max_combo * 120 + stage_bonus
+
     def handle_key(self, key: int) -> bool:
         """Process keyboard input. Returns False if user requested quit."""
-        if key in (ord("q"), ord("Q"), 27):
+        if key == 27:  # ESC always quits
+            return False
+
+        # Name entry mode on VICTORY / GAMEOVER before submitting
+        if self.state in (STATE_VICTORY, STATE_GAMEOVER) and not self.score_submitted:
+            if key in (13, 10):  # ENTER submits score
+                self.submit_score()
+            elif key == 8:  # BACKSPACE
+                self.player_name_input = self.player_name_input[:-1]
+            elif 32 <= key <= 126:
+                ch = chr(key).upper()
+                if (ch.isalnum() or ch in (" ", "_", "-")) and len(self.player_name_input) < 10:
+                    self.player_name_input += ch
+            return True
+
+        if key in (ord("q"), ord("Q")):
             return False
         if key == ord(" "):
             if self.state in (STATE_TITLE, STATE_VICTORY, STATE_GAMEOVER):
@@ -159,7 +247,7 @@ class DoodleBladeGame:
             if self.state == STATE_FORGE:
                 self.reset_forge()
         elif key in (ord("1"), ord("2"), ord("3"), ord("4")):
-            # Guarded: element switching is ONLY allowed in FORGE (fixes battle heal exploit!)
+            # Guarded: element switching is ONLY allowed in FORGE
             if self.state == STATE_FORGE:
                 mapping = {ord("1"): "FIRE", ord("2"): "ICE", ord("3"): "THUNDER", ord("4"): "TOXIC"}
                 self.current_element = mapping[key]
@@ -191,11 +279,10 @@ class DoodleBladeGame:
         else:
             frame = cv2.resize(raw_frame, (CANVAS_WIDTH, CANVAS_HEIGHT))
 
-        # Dim camera feed into cozy winter night tint
+        # Cozy, eye-friendly dark winter tint
         bg_dim = np.full_like(frame, COLOR_BG_DARK)
-        frame = cv2.addWeighted(frame, 0.36, bg_dim, 0.64, 0)
+        frame = cv2.addWeighted(frame, 0.34, bg_dim, 0.66, 0)
 
-        # Ambient snowfall
         for flake in self.snowflakes:
             flake.update(dt)
             flake.draw(frame)
@@ -206,32 +293,39 @@ class DoodleBladeGame:
         # 1. UPDATE & OPENCV GEOMETRY RENDERING
         # -------------------------------------------------
         if self.state == STATE_TITLE:
-            draw_panel(frame, 190, 90, 1090, 630, COLOR_PANEL_BG, COLOR_CRIMSON, COLOR_GOLD, alpha=0.86, corner_len=30)
+            # 2-column Arcade Attract Layout (Left: Game Info, Right: TOP 5 Leaderboard)
+            draw_panel(frame, 52, 82, 742, 638, COLOR_PANEL_BG, COLOR_CRIMSON, COLOR_GOLD, alpha=0.88, corner_len=26)
+            draw_panel(frame, 766, 82, 1228, 638, COLOR_PANEL_BG, COLOR_GOLD, COLOR_CRIMSON, alpha=0.88, corner_len=26)
 
         elif self.state == STATE_FORGE:
             self._step_forge_geometry(frame, index_pos, is_pinching)
 
         elif self.state == STATE_AWAKEN:
-            rot_angle = self.state_elapsed * 110.0
-            cv2.circle(frame, (640, 345), 185, (38, 22, 24), -1)
-            cv2.circle(frame, (640, 345), 185, ELEMENTS[self.custom_weapon.element_key]["color_bgr"], 4)
-            draw_arcade_corners(frame, 445, 150, 835, 540, COLOR_GOLD, length=26, thickness=3)
+            rot_angle = self.state_elapsed * 105.0
+            cv2.circle(frame, (640, 345), 180, (38, 22, 24), -1)
+            cv2.circle(frame, (640, 345), 180, ELEMENTS[self.custom_weapon.element_key]["color_bgr"], 4)
+            draw_arcade_corners(frame, 450, 155, 830, 535, COLOR_GOLD, length=24, thickness=3)
             overlay_weapon_on_frame(
                 frame, self.custom_weapon.sprite_rgba, 640, 345, rot_angle, scale=1.05, anchor_bottom=False
             )
-            if self.state_elapsed >= 2.8:
+            if self.state_elapsed >= 2.6:
                 self.state = STATE_BATTLE
                 self.state_elapsed = 0.0
                 self.last_boss_attack_time = now
 
         elif self.state == STATE_BATTLE:
+            self.battle_time += dt
             self._step_battle_geometry(frame, index_pos, hand_angle, dt, now)
 
-        elif self.state == STATE_VICTORY:
-            draw_panel(frame, 220, 130, 1060, 590, COLOR_PANEL_BG, COLOR_GOLD, COLOR_GOLD, alpha=0.88, corner_len=30)
-
-        elif self.state == STATE_GAMEOVER:
-            draw_panel(frame, 220, 130, 1060, 590, COLOR_PANEL_BG, COLOR_RED, COLOR_CRIMSON, alpha=0.88, corner_len=30)
+        elif self.state in (STATE_VICTORY, STATE_GAMEOVER):
+            border_c = COLOR_GOLD if self.state == STATE_VICTORY else COLOR_RED
+            corner_c = COLOR_GOLD if self.state == STATE_VICTORY else COLOR_CRIMSON
+            draw_panel(frame, 52, 82, 718, 638, COLOR_PANEL_BG, border_c, corner_c, alpha=0.90, corner_len=26)
+            draw_panel(frame, 742, 82, 1228, 638, COLOR_PANEL_BG, COLOR_GOLD, border_c, alpha=0.90, corner_len=26)
+            # Name input box on left panel if not yet submitted
+            if not self.score_submitted:
+                cv2.rectangle(frame, (112, 472), (658, 530), (20, 14, 24), -1)
+                cv2.rectangle(frame, (112, 472), (658, 530), COLOR_GOLD, 2)
 
         # Update & draw particles
         alive_particles = []
@@ -241,8 +335,8 @@ class DoodleBladeGame:
                 alive_particles.append(p)
         self.particles = alive_particles
 
-        # Apply subtle screen shake before text overlay
-        if self.shake_timer > 0:
+        # Gentle screen shake (never shakes during menus/end screens)
+        if self.shake_timer > 0 and self.state == STATE_BATTLE:
             self.shake_timer = max(0.0, self.shake_timer - dt)
             ox = random.randint(-self.shake_intensity, self.shake_intensity)
             oy = random.randint(-self.shake_intensity, self.shake_intensity)
@@ -292,7 +386,7 @@ class DoodleBladeGame:
         banner_y, banner_h = 600, 98
         draw_panel(frame, gx, banner_y, gx + guide_w, banner_y + banner_h, (26, 18, 22), COLOR_GOLD, COLOR_CRIMSON, alpha=0.88, corner_len=14)
 
-        finish_w, finish_h = 225, 50
+        finish_w, finish_h = 220, 50
         finish_x = gx + guide_w - finish_w - 18
         finish_y = gy + guide_h - finish_h - 18
         is_hover_finish = bool(
@@ -315,18 +409,17 @@ class DoodleBladeGame:
         if self.hand_detected and index_pos:
             cv2.circle(frame, index_pos, 15, elem_color, 2)
             cv2.circle(frame, index_pos, 6, (255, 255, 255) if is_pinching else elem_color, -1)
-            # Only draw inside the forge box (avoid painting over buttons)
             in_canvas = gx + 6 <= index_pos[0] <= gx + guide_w - 6 and gy + 6 <= index_pos[1] <= gy + guide_h - 6
             if is_pinching and in_canvas and not is_hover_finish:
                 if self.prev_finger_pos is not None:
                     cv2.line(self.draw_canvas, self.prev_finger_pos, index_pos, elem_color, 14)
                     cv2.circle(self.draw_canvas, index_pos, 7, elem_color, -1)
-                    if random.random() < 0.35:
+                    if random.random() < 0.30:
                         self.particles.append(
                             Particle(
                                 index_pos[0], index_pos[1],
-                                random.uniform(-60, 60), random.uniform(-60, 60),
-                                elem_color, radius=4, life=0.45,
+                                random.uniform(-55, 55), random.uniform(-55, 55),
+                                elem_color, radius=4, life=0.42,
                             )
                         )
                 self.prev_finger_pos = index_pos
@@ -347,14 +440,12 @@ class DoodleBladeGame:
         if self.hand_detected and index_pos:
             aim_x, aim_y = index_pos
 
-        # ICE: Deep Freeze slows BOTH boss movement AND projectiles by 50%!
         slow_mod = 0.50 if (self.custom_weapon.element_key == "ICE" and (now - self.last_hit_time) < 2.0) else 1.0
         boss_event = self.boss.update(dt=dt, slow_factor=slow_mod, player_pos=(aim_x, aim_y))
         if boss_event == "LASER_FIRED":
             self.sound.play("laser")
-            self.trigger_shake(0.18, 6)
+            self.trigger_shake(0.12, 3)
 
-        # FIRE: Burn DoT tick (25 dmg every 0.5s)
         if self.custom_weapon.element_key == "FIRE" and self.boss_burn_timer > 0:
             self.boss_burn_timer = max(0.0, self.boss_burn_timer - dt)
             if now - self.last_burn_tick >= 0.50:
@@ -363,10 +454,9 @@ class DoodleBladeGame:
                 self.boss.take_damage(burn_dmg)
                 self.total_damage_dealt += burn_dmg
                 self.floating_texts.append(
-                    FloatingText(f"BURN -{burn_dmg}", self.boss.cx + random.randint(-40, 40), self.boss.cy + random.randint(-25, 25), color=RGB_ORANGE, font_size=22)
+                    FloatingText(f"BURN -{burn_dmg}", self.boss.cx + random.randint(-45, 45), max(175, self.boss.cy + random.randint(-20, 20)), color=RGB_ORANGE, font_size=20)
                 )
 
-        # TOXIC: Poison DoT tick (3 dmg per stack, max 15)
         if self.custom_weapon.element_key == "TOXIC" and self.boss_poison_stacks > 0:
             if now - self.last_poison_tick >= 0.50:
                 self.last_poison_tick = now
@@ -374,17 +464,15 @@ class DoodleBladeGame:
                 self.boss.take_damage(p_dmg)
                 self.total_damage_dealt += p_dmg
                 self.floating_texts.append(
-                    FloatingText(f"POISON x{self.boss_poison_stacks} -{p_dmg}", self.boss.cx + random.randint(-30, 30), self.boss.cy + 30, color=RGB_GREEN, font_size=22)
+                    FloatingText(f"POISON -{p_dmg}", self.boss.cx + random.randint(-35, 35), max(180, self.boss.cy + 30), color=RGB_GREEN, font_size=20)
                 )
 
-        # ICE: Frost Shield Recharge (3.8s without damage)
         if self.custom_weapon.element_key == "ICE" and not self.ice_shield_ready:
             if now - self.last_player_hurt_time >= 3.8:
                 self.ice_shield_ready = True
                 self.sound.play("shield")
-                self.floating_texts.append(FloatingText("[ FROST SHIELD RESTORED! ]", aim_x, aim_y - 45, color=RGB_CYAN, font_size=22))
+                self.floating_texts.append(FloatingText("FROST SHIELD READY!", aim_x, aim_y - 45, color=RGB_CYAN, font_size=20))
 
-        # Boss attack cadence
         attack_interval = 1.35 if self.boss.form == 2 else 1.70
         if now - self.last_boss_attack_time >= attack_interval:
             atk_roll = random.random()
@@ -408,7 +496,6 @@ class DoodleBladeGame:
                     self.boss.shoot_homing(aim_x, aim_y)
             self.last_boss_attack_time = now
 
-        # Player weapon, slashing, and dodge hurtbox (only when hand is detected)
         if self.hand_detected and index_pos:
             hand_center = index_pos
             if self.slash_trail:
@@ -427,8 +514,7 @@ class DoodleBladeGame:
 
             overlay_weapon_on_frame(frame, self.custom_weapon.sprite_rgba, hand_center[0], hand_center[1], hand_angle, scale=0.72, anchor_bottom=True)
 
-            # Player Dodge Core Indicator
-            pulse_ring = int(math.sin(now * 10.0) * 3)
+            pulse_ring = int(math.sin(now * 8.0) * 2)
             cv2.circle(frame, hand_center, 14 + pulse_ring, elem_color, 2)
             cv2.circle(frame, hand_center, 7, (255, 255, 255), -1)
             cv2.circle(frame, hand_center, 3, elem_color, -1)
@@ -441,13 +527,11 @@ class DoodleBladeGame:
                     cv2.circle(frame, (fx, fy), 5, (255, 235, 50), -1)
                     cv2.circle(frame, (fx, fy), 2, (255, 255, 255), -1)
 
-            # Slash collision with Santa Boss (450 px/sec ~= 15 px/frame at 30 FPS)
             boss_dist = math.hypot(hand_center[0] - self.boss.cx, hand_center[1] - self.boss.cy)
             weapon_reach = self.boss.hitbox_radius + self.custom_weapon.reach * 0.80
             if boss_dist < weapon_reach and speed_px_per_sec > 420.0 and (now - self.last_hit_time) >= 0.16:
                 self._apply_player_slash(hand_center, elem_color, now)
 
-            # Projectile collisions
             for proj in self.boss.projectiles:
                 if not proj.alive:
                     continue
@@ -456,17 +540,15 @@ class DoodleBladeGame:
                     p_dmg = 14 if proj.is_homing else (16 if proj.is_meteor else 10)
                     self._apply_player_damage(p_dmg, hand_center, now, label=f"-{p_dmg} HP")
 
-            # Laser beam collision
             if self.boss.laser_state == "FIRING":
                 for lx in self.boss.laser_targets:
                     if abs(hand_center[0] - lx) < (self.boss.laser_beam_w // 2):
                         if now - self.last_laser_tick >= 0.35:
                             self.last_laser_tick = now
-                            self._apply_player_damage(16, hand_center, now, label="LASER BURN -16 HP")
+                            self._apply_player_damage(16, hand_center, now, label="LASER -16 HP")
         else:
             self.slash_trail.clear()
 
-        # Draw Thunder Smite bolts
         self.thunder_bolts = [(pts, exp) for (pts, exp) in self.thunder_bolts if now < exp]
         for pts, _ in self.thunder_bolts:
             for bi in range(len(pts) - 1):
@@ -475,10 +557,13 @@ class DoodleBladeGame:
 
         self.boss.draw_geometry(frame)
 
-        # Player HUD Panel (Bottom-Left with safe 24px margins)
-        p_hud_x, p_hud_y, p_hud_w, p_hud_h = 26, CANVAS_HEIGHT - 86, 330, 62
+        # Compact Arcade Score & Time Panel (Top-Right)
+        draw_panel(frame, CANVAS_WIDTH - 235, 24, CANVAS_WIDTH - 24, 92, (24, 18, 28), COLOR_BORDER, COLOR_GOLD, alpha=0.84, corner_len=10)
+
+        # Player HUD Panel (Bottom-Left)
+        p_hud_x, p_hud_y, p_hud_w, p_hud_h = 26, CANVAS_HEIGHT - 86, 310, 62
         draw_panel(frame, p_hud_x, p_hud_y, p_hud_x + p_hud_w, p_hud_y + p_hud_h, (24, 18, 28), COLOR_BORDER, COLOR_GOLD, alpha=0.85, corner_len=12)
-        p_bar_x, p_bar_y, p_bar_w, p_bar_h = p_hud_x + 15, p_hud_y + 36, 300, 16
+        p_bar_x, p_bar_y, p_bar_w, p_bar_h = p_hud_x + 15, p_hud_y + 36, 280, 16
         cv2.rectangle(frame, (p_bar_x - 2, p_bar_y - 2), (p_bar_x + p_bar_w + 2, p_bar_y + p_bar_h + 2), (10, 8, 14), -1)
         p_ratio = max(0.0, self.player_hp / max(1, self.player_max_hp))
         p_fill = int(p_bar_w * p_ratio)
@@ -486,33 +571,25 @@ class DoodleBladeGame:
             hp_col = (60, 225, 90) if p_ratio > 0.4 else (45, 50, 245)
             cv2.rectangle(frame, (p_bar_x, p_bar_y), (p_bar_x + p_fill, p_bar_y + p_bar_h), hp_col, -1)
 
-        # Stage 1 -> Stage 2 Transition or Win/Loss
         if self.boss.hp <= 0:
             if self.boss.form == 1:
                 self.boss.transform_to_form2()
                 heal_rec = int(self.player_max_hp * 0.45)
                 self.player_hp = min(self.player_max_hp, self.player_hp + heal_rec)
                 self.sound.play("fanfare")
-                self.trigger_shake(0.35, 12)
+                self.trigger_shake(0.18, 5)
                 self.floating_texts.append(
-                    FloatingText("[ STAGE 2 UNLEASHED ] ซานต้าทมิฬเข้าสู่ร่างจอมมารเหมันต์!", CANVAS_WIDTH // 2, 290, color=RGB_GOLD, font_size=28, duration=2.4)
+                    FloatingText("STAGE 2! KRAMPUS SANTA", CANVAS_WIDTH // 2, 290, color=RGB_GOLD, font_size=28, duration=2.0)
                 )
-                self.floating_texts.append(FloatingText(f"+{heal_rec} HP RECOVERED!", 190, CANVAS_HEIGHT - 105, color=RGB_GREEN, font_size=22, duration=1.8))
-                for _ in range(45):
+                self.floating_texts.append(FloatingText(f"+{heal_rec} HP", 180, CANVAS_HEIGHT - 105, color=RGB_GREEN, font_size=22, duration=1.5))
+                for _ in range(36):
                     self.particles.append(
-                        Particle(self.boss.cx, self.boss.cy, random.uniform(-420, 420), random.uniform(-420, 420), COLOR_GOLD, radius=8, life=1.0)
+                        Particle(self.boss.cx, self.boss.cy, random.uniform(-380, 380), random.uniform(-380, 380), COLOR_GOLD, radius=7, life=0.9)
                     )
             else:
-                self.floating_texts.clear()
-                self.particles.clear()
-                self.state = STATE_VICTORY
-                self.state_elapsed = 0.0
-                self.sound.play("fanfare")
+                self._enter_end_screen(victory=True)
         elif self.player_hp <= 0:
-            self.floating_texts.clear()
-            self.particles.clear()
-            self.state = STATE_GAMEOVER
-            self.state_elapsed = 0.0
+            self._enter_end_screen(victory=False)
 
     def _apply_player_slash(self, hand_center, elem_color, now):
         is_crit = random.random() < self.custom_weapon.crit_chance
@@ -526,15 +603,16 @@ class DoodleBladeGame:
         hit_result = self.boss.take_damage(dmg, pierce_barrier=pierce)
         self.total_damage_dealt += dmg
         self.combo_count += 1
+        self.max_combo = max(self.max_combo, self.combo_count)
         self.last_hit_time = now
 
         self.sound.play("crit" if is_crit else "slash")
         if is_crit:
-            self.trigger_shake(0.14, 7)
+            self.trigger_shake(0.08, 3)
 
-        for _ in range(14):
+        for _ in range(12):
             self.particles.append(
-                Particle(hand_center[0], hand_center[1], random.uniform(-260, 260), random.uniform(-260, 260), elem_color, radius=5, life=0.5)
+                Particle(hand_center[0], hand_center[1], random.uniform(-240, 240), random.uniform(-240, 240), elem_color, radius=5, life=0.45)
             )
 
         if self.custom_weapon.element_key == "FIRE":
@@ -547,7 +625,7 @@ class DoodleBladeGame:
                         cleared += 1
                 if cleared > 0:
                     self.floating_texts.append(
-                        FloatingText(f"[ FLAME NOVA! {cleared} CLEARED! ]", self.boss.cx, self.boss.cy - 95, color=RGB_ORANGE, font_size=24)
+                        FloatingText(f"FLAME NOVA! x{cleared}", self.boss.cx, max(165, self.boss.cy - 45), color=RGB_ORANGE, font_size=22)
                     )
 
         if self.custom_weapon.element_key == "THUNDER" and self.combo_count >= 3:
@@ -555,38 +633,38 @@ class DoodleBladeGame:
             self.boss.take_damage(smite_dmg)
             self.total_damage_dealt += smite_dmg
             self.floating_texts.append(
-                FloatingText(f"THUNDER SMITE! +{smite_dmg}", self.boss.cx + 95, max(165, self.boss.cy - 35), color=RGB_YELLOW, font_size=26)
+                FloatingText(f"SMITE +{smite_dmg}", self.boss.cx + 95, max(165, self.boss.cy - 35), color=RGB_YELLOW, font_size=24)
             )
             l_pts = [(self.boss.cx + random.randint(-30, 30), 0)]
             for seg_y in range(50, int(self.boss.cy), 45):
                 l_pts.append((self.boss.cx + random.randint(-35, 35), seg_y))
             l_pts.append((int(self.boss.cx), int(self.boss.cy)))
-            self.thunder_bolts.append((l_pts, now + 0.18))
+            self.thunder_bolts.append((l_pts, now + 0.16))
 
         if self.custom_weapon.element_key == "TOXIC":
             self.boss_poison_stacks = min(5, self.boss_poison_stacks + 1)
             if self.player_hp < self.player_max_hp:
                 self.player_hp = min(self.player_max_hp, self.player_hp + 1)
-                self.floating_texts.append(FloatingText("+1 HP LEECH", hand_center[0], hand_center[1] - 42, color=RGB_GREEN, font_size=20))
+                self.floating_texts.append(FloatingText("+1 HP", hand_center[0], hand_center[1] - 40, color=RGB_GREEN, font_size=19))
 
         if hit_result == "PIERCE_HIT":
-            self.floating_texts.append(FloatingText(f"[ PIERCE -{dmg} ]", self.boss.cx - 85, max(170, self.boss.cy - 20), color=RGB_YELLOW, font_size=25))
+            self.floating_texts.append(FloatingText(f"PIERCE -{dmg}", self.boss.cx - 85, max(170, self.boss.cy - 20), color=RGB_YELLOW, font_size=24))
         elif hit_result == "SHIELD_BROKEN":
             self.sound.play("shield")
-            self.floating_texts.append(FloatingText("[ BARRIER BROKEN! ]", self.boss.cx, max(175, self.boss.cy - 20), color=RGB_CYAN, font_size=28))
+            self.floating_texts.append(FloatingText("BARRIER BROKEN!", self.boss.cx, max(175, self.boss.cy - 20), color=RGB_CYAN, font_size=26))
         elif hit_result == "SHIELD_HIT":
             self.sound.play("shield")
-            self.floating_texts.append(FloatingText(f"[ BARRIER -{dmg} ]", self.boss.cx - 85, max(170, self.boss.cy - 20), color=RGB_CYAN, font_size=24))
+            self.floating_texts.append(FloatingText(f"BARRIER -{dmg}", self.boss.cx - 85, max(170, self.boss.cy - 20), color=RGB_CYAN, font_size=22))
         else:
-            crit_str = "CRITICAL " if is_crit else ""
-            side_x = self.boss.cx + random.choice([-110, 110]) + random.randint(-20, 20)
+            crit_str = "CRIT " if is_crit else ""
+            side_x = self.boss.cx + random.choice([-110, 110]) + random.randint(-15, 15)
             self.floating_texts.append(
                 FloatingText(
-                    f"{crit_str}-{dmg}!",
+                    f"{crit_str}-{dmg}",
                     max(140, min(CANVAS_WIDTH - 140, side_x)),
-                    max(175, self.boss.cy + random.randint(-25, 25)),
+                    max(175, self.boss.cy + random.randint(-20, 20)),
                     color=RGB_YELLOW if is_crit else RGB_RED,
-                    font_size=28 if is_crit else 24,
+                    font_size=26 if is_crit else 22,
                 )
             )
 
@@ -595,34 +673,68 @@ class DoodleBladeGame:
             self.ice_shield_ready = False
             self.last_player_hurt_time = now
             self.sound.play("shield")
-            self.floating_texts.append(FloatingText("[ FROST SHIELD BLOCKED! ]", hand_center[0], hand_center[1] - 42, color=RGB_CYAN, font_size=24))
+            self.floating_texts.append(FloatingText("BLOCKED!", hand_center[0], hand_center[1] - 42, color=RGB_CYAN, font_size=22))
             return
 
         self.player_hp = max(0, self.player_hp - dmg)
         self.combo_count = 0
         self.last_player_hurt_time = now
         self.sound.play("hurt")
-        self.trigger_shake(0.16, 8)
-        self.floating_texts.append(FloatingText(label, hand_center[0], hand_center[1] - 30, color=RGB_RED, font_size=26))
-        for _ in range(10):
-            self.particles.append(Particle(hand_center[0], hand_center[1], random.uniform(-200, 200), random.uniform(-200, 200), COLOR_RED, radius=6, life=0.4))
+        self.trigger_shake(0.10, 4)
+        self.floating_texts.append(FloatingText(label, hand_center[0], hand_center[1] - 30, color=RGB_RED, font_size=24))
+        for _ in range(8):
+            self.particles.append(Particle(hand_center[0], hand_center[1], random.uniform(-180, 180), random.uniform(-180, 180), COLOR_RED, radius=5, life=0.35))
+
+    def _draw_leaderboard_column(self, pil_draw, x_left: int, x_right: int, y_top: int, highlight_entry=None):
+        cx = (x_left + x_right) // 2
+        draw_thai_centered(pil_draw, "TOP 5 LEADERBOARD", cx, y_top + 40, font_size=26, color=RGB_GOLD)
+        draw_thai_centered(pil_draw, "สถิติคะแนนสูงสุดประจำบูธ", cx, y_top + 74, font_size=16, color=RGB_CYAN)
+
+        top = self.leaderboard.get_top(5)
+        if not top:
+            draw_thai_centered(pil_draw, "ยังไม่มีสถิติผู้เล่น", cx, y_top + 230, font_size=22, color=RGB_GRAY)
+            draw_thai_centered(pil_draw, "มาเป็นคนแรกที่ทำสถิติกันเลย!", cx, y_top + 268, font_size=17, color=RGB_WHITE)
+            return
+
+        # Table header
+        hy = y_top + 116
+        draw_thai_text(pil_draw, "RANK", (x_left + 28, hy), font_size=15, color=RGB_GRAY)
+        draw_thai_text(pil_draw, "PLAYER", (x_left + 98, hy), font_size=15, color=RGB_GRAY)
+        draw_thai_text(pil_draw, "SCORE", (x_right - 28, hy), font_size=15, color=RGB_GRAY, anchor="ra")
+
+        for idx, entry in enumerate(top):
+            ry = y_top + 168 + idx * 72
+            is_me = highlight_entry is not None and entry is highlight_entry
+            row_col = RGB_GREEN if is_me else (RGB_GOLD if idx == 0 else RGB_WHITE)
+            rank_str = entry.get("rank", "C")
+            rank_col = RANK_COLORS.get(rank_str, RGB_WHITE)
+
+            draw_thai_text(pil_draw, f"#{idx + 1}", (x_left + 28, ry), font_size=22, color=row_col, anchor="lm")
+            draw_thai_text(pil_draw, f"[{rank_str}]", (x_left + 68, ry), font_size=18, color=rank_col, anchor="lm")
+            draw_thai_text(pil_draw, entry.get("name", "PLAYER"), (x_left + 122, ry), font_size=20, color=row_col, anchor="lm")
+            draw_thai_text(pil_draw, f"{int(entry.get('score', 0)):,}", (x_right - 28, ry), font_size=22, color=row_col, anchor="rm")
+            sub = f"{entry.get('element', '')}  |  {format_mmss(entry.get('time_sec', 0))}"
+            draw_thai_text(pil_draw, sub, (x_left + 122, ry + 24), font_size=14, color=RGB_GRAY, anchor="lm")
 
     def _render_text_layer(self, pil_draw, dt: float):
         if self.state == STATE_TITLE:
-            draw_thai_centered(pil_draw, "DOODLE BLADE : CHRISTMAS BOSS BATTLE", 640, 152, font_size=36, color=RGB_GOLD)
-            draw_thai_centered(pil_draw, "วาดอาวุธกลางอากาศ ปราบซานต้าทมิฬ 2 ร่าง กอบกู้คืนคริสต์มาส!", 640, 208, font_size=24, color=RGB_CYAN)
+            # Left column: Clean Arcade Title
+            draw_thai_centered(pil_draw, "DOODLE BLADE", 397, 152, font_size=44, color=RGB_GOLD)
+            draw_thai_centered(pil_draw, "CHRISTMAS BOSS BATTLE", 397, 200, font_size=24, color=RGB_CYAN)
 
-            rules = [
-                "[!] บอสซานต้า 2 ร่าง: ซานต้าทมิฬ (2500 HP) -> มหาจอมมารเหมันต์ (3100 HP)",
-                "[!] ระวังระเบิดลูกบอลคริสต์มาส, ฝนกล่องของขวัญ, และลำแสงดาวเหนือคู่!",
-                "1. ห้องตีเหล็ก (FORGE): จีบนิ้วชี้+โป้ง วาดอาวุธคู่กายและเลือกธาตุทั้ง 4",
-                "2. ระบบหลบหลีก (DODGE): ปัดกระสุนไม่ได้! ขยับมือหลบวิถีกระสุนและเลเซอร์",
-                "3. สะบัดมือฟันต่อเนื่องสะสม COMBO เพิ่มพลังทำลายล้างสูงสุด x2.0",
+            tips = [
+                "1. วาดอาวุธเองกลางอากาศ + เลือก 4 ธาตุ",
+                "2. สะบัดมือฟันซานต้า 2 ร่าง สะสม COMBO",
+                "3. ขยับมือหลบลูกบอลระเบิดและลำแสงดาวเหนือ",
             ]
-            for idx, r in enumerate(rules):
-                draw_thai_text(pil_draw, r, (240, 268 + idx * 46), font_size=20, color=RGB_WHITE)
+            for i, line in enumerate(tips):
+                draw_thai_text(pil_draw, line, (108, 284 + i * 54), font_size=21, color=RGB_WHITE)
 
-            draw_thai_centered(pil_draw, ">>> กด [SPACEBAR] เพื่อเข้าสู่ห้องตีเหล็ก (FORGE) <<<", 640, 565, font_size=26, color=RGB_GREEN)
+            draw_thai_centered(pil_draw, "กด [SPACEBAR] เริ่มเกม!", 397, 548, font_size=28, color=RGB_GREEN)
+            draw_thai_centered(pil_draw, "ARCADE BETA  |  ปราบบอสไว + คอมโบสูง = คะแนนพุ่ง!", 397, 594, font_size=16, color=RGB_GRAY)
+
+            # Right column: TOP 5 Leaderboard
+            self._draw_leaderboard_column(pil_draw, 766, 1228, 82)
 
         elif self.state == STATE_FORGE:
             elem_keys = list(ELEMENTS.keys())
@@ -640,7 +752,7 @@ class DoodleBladeGame:
             banner_y = 600
             draw_thai_centered(
                 pil_draw,
-                f"ธาตุที่เลือก: [{cur['tag']}] {cur['name_th']}  |  {cur['desc']}",
+                f"[{cur['tag']}] {cur['name_th']}  |  {cur['desc']}",
                 CANVAS_WIDTH // 2,
                 banner_y + 30,
                 font_size=18,
@@ -648,58 +760,64 @@ class DoodleBladeGame:
             )
             draw_thai_centered(
                 pil_draw,
-                "จีบนิ้วชี้+โป้ง = วาดอาวุธ   |   [1-4] เปลี่ยนธาตุ   |   [C] ล้างกระดาน   |   [SPACEBAR] เสกอาวุธ!",
+                "จีบนิ้ว = วาดอาวุธ   |   [1-4] เปลี่ยนธาตุ   |   [C] ล้าง   |   [SPACE] เสกอาวุธ",
                 CANVAS_WIDTH // 2,
                 banner_y + 68,
                 font_size=17,
                 color=RGB_GOLD,
             )
 
-            finish_w, finish_h = 225, 50
+            finish_w, finish_h = 220, 50
             finish_x = start_x + total_btn_w - finish_w - 18
             finish_y = 86 + 502 - finish_h - 18
-            draw_thai_centered(pil_draw, "[ ตีเสกอาวุธ (FINISH) ]", finish_x + finish_w // 2, finish_y + finish_h // 2, font_size=18, color=RGB_WHITE)
+            draw_thai_centered(pil_draw, "เสกอาวุธ [FINISH]", finish_x + finish_w // 2, finish_y + finish_h // 2, font_size=18, color=RGB_WHITE)
 
         elif self.state == STATE_AWAKEN:
-            draw_thai_centered(pil_draw, "[ WEAPON AWAKENED ] อาวุธคริสต์มาสได้รับการปลุกพลังแล้ว!", 640, 68, font_size=32, color=RGB_GOLD)
-            draw_thai_centered(pil_draw, f"สมญานาม: {self.custom_weapon.name}", 640, 118, font_size=26, color=self.custom_weapon.element_data["color_rgb"])
-            draw_thai_centered(pil_draw, f"พลังประจำธาตุ: {self.custom_weapon.element_data['gimmick_name']}", 640, 568, font_size=20, color=RGB_YELLOW)
+            draw_thai_centered(pil_draw, "WEAPON AWAKENED!", 640, 66, font_size=34, color=RGB_GOLD)
+            draw_thai_centered(pil_draw, self.custom_weapon.name, 640, 114, font_size=26, color=self.custom_weapon.element_data["color_rgb"])
+            draw_thai_centered(pil_draw, self.custom_weapon.element_data["gimmick_name"], 640, 566, font_size=20, color=RGB_YELLOW)
             draw_thai_centered(
                 pil_draw,
-                f"Max HP: {self.custom_weapon.max_hp}  |  พลังโจมตี: {self.custom_weapon.atk}  |  คริติคอล: {int(round(self.custom_weapon.crit_chance * 100))}%",
+                f"HP {self.custom_weapon.max_hp}   |   ATK {self.custom_weapon.atk}   |   CRIT {int(round(self.custom_weapon.crit_chance * 100))}%",
                 640,
-                614,
+                612,
                 font_size=22,
                 color=RGB_WHITE,
             )
             countdown = max(1, 3 - int(self.state_elapsed))
-            draw_thai_centered(pil_draw, f"เตรียมเข้าปะทะซานต้าทมิฬใน {countdown}...", 640, 662, font_size=24, color=RGB_CYAN)
+            draw_thai_centered(pil_draw, f"GET READY... {countdown}", 640, 660, font_size=24, color=RGB_CYAN)
 
         elif self.state == STATE_BATTLE:
             self.boss.draw_labels(pil_draw)
+
+            # Top-Right Compact Arcade Score & Time
+            draw_thai_text(pil_draw, f"SCORE  {self.get_live_score():,}", (CANVAS_WIDTH - 40, 44), font_size=19, color=RGB_GOLD, anchor="rm")
+            draw_thai_text(pil_draw, f"TIME   {format_mmss(self.battle_time)}", (CANVAS_WIDTH - 40, 72), font_size=17, color=RGB_WHITE, anchor="rm")
+
+            # Bottom-Left Player HP & Compact Status
             p_hud_x, p_hud_y = 26, CANVAS_HEIGHT - 86
-            draw_thai_text(pil_draw, f"พลังชีวิตผู้เล่น (HP): {self.player_hp} / {self.player_max_hp}", (p_hud_x + 15, p_hud_y + 8), font_size=17, color=RGB_WHITE)
+            draw_thai_text(pil_draw, f"HP  {self.player_hp} / {self.player_max_hp}", (p_hud_x + 15, p_hud_y + 8), font_size=18, color=RGB_WHITE)
 
             combo_color = RGB_GOLD if self.combo_count >= 5 else RGB_WHITE
-            draw_thai_text(pil_draw, f"COMBO: x{self.combo_count}", (p_hud_x + 348, p_hud_y + 8), font_size=19, color=combo_color)
+            draw_thai_text(pil_draw, f"x{self.combo_count} COMBO", (p_hud_x + 328, p_hud_y + 8), font_size=20, color=combo_color)
 
             if self.custom_weapon.element_key == "ICE":
-                g_status = "[ เกราะหิมะ: พร้อมบล็อก 100% ]" if self.ice_shield_ready else "[ เกราะหิมะ: กำลังฟื้นฟู... ]"
+                g_status = "FROST SHIELD READY" if self.ice_shield_ready else "SHIELD RECHARGING..."
                 g_color = RGB_CYAN if self.ice_shield_ready else RGB_GRAY
             elif self.custom_weapon.element_key == "FIRE":
-                g_status = f"[ เผาผลาญ: {max(0.0, round(self.boss_burn_timer, 1))}s ]" if self.boss_burn_timer > 0 else "[ เพลิง: คริติคอลล้างกระสุน ]"
+                g_status = f"BURN {max(0.0, round(self.boss_burn_timer, 1))}s" if self.boss_burn_timer > 0 else "CRIT = FLAME NOVA"
                 g_color = RGB_ORANGE
             elif self.custom_weapon.element_key == "THUNDER":
-                g_status = f"[ ทะลวงบาเรีย 70% | สายฟ้า: {min(3, self.combo_count)}/3 ]"
+                g_status = f"PIERCE 70%  |  SMITE {min(3, self.combo_count)}/3"
                 g_color = RGB_YELLOW
             else:
-                g_status = f"[ พิษสะสม: {self.boss_poison_stacks}/5 ชั้น ({self.boss_poison_stacks * 3} dmg, ดูดเลือด 1 HP) ]"
+                g_status = f"POISON {self.boss_poison_stacks}/5  |  LEECH +1"
                 g_color = RGB_GREEN
-            draw_thai_text(pil_draw, g_status, (p_hud_x + 348, p_hud_y + 36), font_size=16, color=g_color)
+            draw_thai_text(pil_draw, g_status, (p_hud_x + 328, p_hud_y + 38), font_size=16, color=g_color)
 
             draw_thai_text(
                 pil_draw,
-                f"อาวุธ: {self.custom_weapon.name}",
+                self.custom_weapon.name,
                 (CANVAS_WIDTH - 28, CANVAS_HEIGHT - 48),
                 font_size=18,
                 color=self.custom_weapon.element_data["color_rgb"],
@@ -707,35 +825,53 @@ class DoodleBladeGame:
             )
 
             if not self.hand_detected:
+                draw_thai_centered(pil_draw, "ยกมือขึ้นมาหน้ากล้องเพื่อควบคุมอาวุธ", CANVAS_WIDTH // 2, CANVAS_HEIGHT - 110, font_size=19, color=RGB_GOLD)
+
+        elif self.state in (STATE_VICTORY, STATE_GAMEOVER):
+            info = self.final_score_info or {"total": 0, "rank": "C"}
+            is_win = self.state == STATE_VICTORY
+            cx = (52 + 718) // 2
+
+            title = "MERRY VICTORY!" if is_win else "GAME OVER"
+            title_col = RGB_GOLD if is_win else RGB_RED
+            draw_thai_centered(pil_draw, title, cx, 138, font_size=38, color=title_col)
+
+            # Big Arcade Rank + Score
+            rank_str = info["rank"]
+            draw_thai_centered(pil_draw, f"RANK  {rank_str}", cx, 212, font_size=46, color=RANK_COLORS.get(rank_str, RGB_WHITE))
+            draw_thai_centered(pil_draw, f"SCORE  {info['total']:,}", cx, 276, font_size=30, color=RGB_WHITE)
+
+            # Concise Stat Breakdown
+            stats_line = f"เวลา {format_mmss(self.battle_time)}   |   Max Combo x{self.max_combo}   |   ดาเมจ {self.total_damage_dealt:,}"
+            draw_thai_centered(pil_draw, stats_line, cx, 336, font_size=18, color=RGB_CYAN)
+            if is_win:
+                bonus_line = f"โบนัสเคลียร์ +{info['stage_pts']:,}   |   ความเร็ว +{info['speed_pts']:,}   |   HP +{info['hp_pts']:,}"
+                draw_thai_centered(pil_draw, bonus_line, cx, 372, font_size=16, color=RGB_GRAY)
+            else:
+                draw_thai_centered(pil_draw, f"ไปถึง STAGE {self.boss.form}/2 — ลองใหม่อีกรอบ!", cx, 372, font_size=18, color=RGB_ORANGE)
+
+            # Name Entry OR Post-Submit Restart Prompt
+            if not self.score_submitted:
+                draw_thai_centered(pil_draw, "พิมพ์ชื่อผู้เล่น (A-Z / 0-9) แล้วกด [ENTER] บันทึกสถิติ", cx, 444, font_size=18, color=RGB_GOLD)
+                cursor = "_" if int(self.elapsed_time * 3) % 2 == 0 else " "
+                shown_name = self.player_name_input if self.player_name_input else "PLAYER"
+                name_col = RGB_WHITE if self.player_name_input else RGB_GRAY
+                draw_thai_centered(pil_draw, f"{shown_name}{cursor}", cx, 501, font_size=26, color=name_col)
+                draw_thai_centered(pil_draw, "[BACKSPACE] ลบตัวอักษร   |   [ENTER] บันทึกเข้า TOP 5", cx, 566, font_size=16, color=RGB_GRAY)
+            else:
                 draw_thai_centered(
                     pil_draw,
-                    "[ ไม่พบมือ: ยกมือขึ้นมาหน้ากล้องเพื่อควบคุมอาวุธ ]",
-                    CANVAS_WIDTH // 2,
-                    CANVAS_HEIGHT - 110,
-                    font_size=19,
-                    color=RGB_GOLD,
+                    f"บันทึกสถิติแล้ว! อันดับที่ #{self.last_submitted_pos}",
+                    cx,
+                    474,
+                    font_size=24,
+                    color=RGB_GREEN,
                 )
+                draw_thai_centered(pil_draw, "กด [SPACEBAR] เล่นรอบใหม่   |   กด [Q] ออก", cx, 548, font_size=22, color=RGB_GOLD)
 
-        elif self.state == STATE_VICTORY:
-            draw_thai_centered(pil_draw, ">> MERRY VICTORY! กอบกู้คริสต์มาสสำเร็จ! <<", 640, 200, font_size=34, color=RGB_GOLD)
-            draw_thai_centered(pil_draw, "คุณโค่นซานต้าทมิฬและมหาจอมมารเหมันต์ลงได้อย่างงดงาม!", 640, 268, font_size=24, color=RGB_CYAN)
-            draw_thai_centered(
-                pil_draw,
-                f"อาวุธคู่กาย: {self.custom_weapon.name}  |  ดาเมจรวม: {self.total_damage_dealt}",
-                640,
-                355,
-                font_size=22,
-                color=RGB_WHITE,
-            )
-            draw_thai_centered(pil_draw, "กด [SPACEBAR] เพื่อวาดอาวุธใหม่   |   กด [Q] เพื่อออก", 640, 490, font_size=23, color=RGB_GREEN)
+            # Right column: TOP 5 Leaderboard
+            self._draw_leaderboard_column(pil_draw, 742, 1228, 82, highlight_entry=self.last_submitted_entry)
 
-        elif self.state == STATE_GAMEOVER:
-            draw_thai_centered(pil_draw, "[ DEFEAT ] คริสต์มาสถูกช่วงชิงไปแล้ว...", 640, 205, font_size=38, color=RGB_RED)
-            draw_thai_centered(pil_draw, f"คุณพ่ายแพ้ใน [STAGE {self.boss.form}/2]  |  ดาเมจรวม: {self.total_damage_dealt}", 640, 275, font_size=24, color=RGB_ORANGE)
-            draw_thai_centered(pil_draw, "ระวังฝนกล่องของขวัญและลำแสงดาวเหนือคู่ในร่าง 2 ขยับมือหลบตลอดเวลา!", 640, 345, font_size=20, color=RGB_WHITE)
-            draw_thai_centered(pil_draw, "กด [SPACEBAR] เพื่อสร้างอาวุธใหม่แล้วท้าทายอีกครั้ง", 640, 480, font_size=24, color=RGB_GOLD)
-
-        # Floating combat text (clamped below top Boss HUD during BATTLE)
         alive_ft = []
         for ft in self.floating_texts:
             if ft.update(dt):

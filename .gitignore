@@ -13,3 +13,5 @@ venv/
 # QA temporary screenshots (keep QA_MEMORY.md tracked!)
 qa_runs/*/screenshots/
 *.tmp
+qa_runs/*/qa_scores.json
+data/scores.json
