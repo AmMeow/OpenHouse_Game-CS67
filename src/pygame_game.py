@@ -55,7 +55,7 @@ from src.ui.pygame_ui import (
 )
 
 
-def bgra_to_pygame_surface(bgra: np.ndarray, pixel_block: int = 5) -> pygame.Surface:
+def bgra_to_pygame_surface(bgra: np.ndarray, pixel_block: int = 4) -> pygame.Surface:
     """Convert BGRA weapon sprite to authentic chunky 8-bit pixel-art Pygame surface."""
     rgba = cv2.cvtColor(bgra, cv2.COLOR_BGRA2RGBA)
     h, w = rgba.shape[:2]

@@ -1,10 +1,15 @@
 """Custom drawn weapon extraction, stats calculation, and sprite overlay."""
 
 import math
+import os
 import random
 import cv2
 import numpy as np
 from src.config import CANVAS_WIDTH, CANVAS_HEIGHT, ELEMENTS
+
+DEFAULT_WEAPON_PATH = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "..", "assets", "sprites", "default_weapon.png")
+)
 
 
 class CustomWeapon:
@@ -80,7 +85,21 @@ def extract_weapon_from_canvas(draw_canvas, element_key: str) -> CustomWeapon:
     coords = cv2.findNonZero(thresh)
 
     if coords is None or len(coords) < 30:
-        # Default Candy-Cane / Holiday Blade if player skips drawing
+        # Load custom 8-bit default curved saber sprite from assets/sprites/default_weapon.png!
+        if os.path.exists(DEFAULT_WEAPON_PATH):
+            default_bgra = cv2.imread(DEFAULT_WEAPON_PATH, cv2.IMREAD_UNCHANGED)
+            if default_bgra is not None and default_bgra.shape[2] == 4:
+                h_d, w_d = default_bgra.shape[:2]
+                shape_pts, poly = _extract_shape_hitbox(default_bgra[:, :, 3])
+                weapon = CustomWeapon(
+                    default_bgra, element_key=element_key, stroke_count=180, length_px=220,
+                    shape_points=shape_pts, contour_poly=poly,
+                )
+                # Place default grip right on the brown handle of the saber
+                weapon.grip_local = (-w_d * 0.06, h_d * 0.34)
+                return weapon
+
+        # Fallback procedural blade if default_weapon.png is missing
         w_size, h_size = 180, 320
         default_canvas = np.zeros((h_size, w_size, 4), dtype=np.uint8)
         color_bgr = ELEMENTS[element_key]["color_bgr"]

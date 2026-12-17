@@ -40,5 +40,11 @@
       "display_size": 46,
       "recommended_size": "32x32 PNG (transparent)"
     }
+  },
+  "weapons": {
+    "default": {
+      "src": "assets/sprites/default_weapon.png",
+      "recommended_size": "156x312 PNG (transparent)"
+    }
   }
 }
