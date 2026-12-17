@@ -1,5 +1,5 @@
 {
-  "_comment": "Art Team Asset Manifest — เปลี่ยนไฟล์ภาพในโฟลเดอร์ sprites/ แล้วรีเฟรชหน้าเว็บได้เลยโดยไม่ต้องแก้โค้ด!",
+  "_comment": "Art Team Asset Manifest — เปลี่ยนไฟล์ภาพ .png ในโฟลเดอร์ assets/sprites/ แล้วเปิดเกมใหม่ได้เลยโดยไม่ต้องแก้โค้ด!",
   "pixel_art_mode": true,
   "background": {
     "winter_night": {
@@ -11,28 +11,28 @@
     "stage1": {
       "src": "assets/sprites/santa_stage1.png",
       "display_size": 240,
-      "recommended_size": "128x128 or 256x256 PNG (transparent)"
+      "recommended_size": "256x256 PNG (transparent)"
     },
     "stage2": {
       "src": "assets/sprites/santa_stage2.png",
       "display_size": 270,
-      "recommended_size": "128x128 or 256x256 PNG (transparent)"
+      "recommended_size": "256x256 PNG (transparent)"
     }
   },
   "projectiles": {
     "ornament": {
       "src": "assets/sprites/ornament_bomb.png",
-      "display_size": 40,
+      "display_size": 42,
       "recommended_size": "32x32 PNG (transparent)"
     },
     "homing": {
       "src": "assets/sprites/cursed_orb.png",
-      "display_size": 44,
+      "display_size": 46,
       "recommended_size": "32x32 PNG (transparent)"
     },
     "gift": {
       "src": "assets/sprites/gift_meteor.png",
-      "display_size": 44,
+      "display_size": 46,
       "recommended_size": "32x32 PNG (transparent)"
     }
   }

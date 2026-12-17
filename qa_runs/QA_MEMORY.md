@@ -33,3 +33,9 @@
 - **Unit Tests:** 9/9 PASSED (`test_game_logic.py` + `test_leaderboard.py`)
 - **Screenshots Inspected:** `01_title.png`, `04_battle_stage1.png`, `07a_victory_name_entry.png`, `07b_victory_submitted.png`
 - **Result:** **PASS (0 Visual Defects)** — 2-column Arcade Title & Victory screens, name entry box, live Top 5 highlight, and top-right Score/Time HUD all aligned cleanly with zero overlap.
+
+### Run #4 (2026-12-17) — Pure Python Pygame-CE 60 FPS + Pixel Art Sprites (`manifest.json`)
+- **Unit Tests:** 9/9 PASSED (`test_game_logic.py` + `test_leaderboard.py`)
+- **Renderer:** `pygame-ce 2.5.8` (Headless `SDL_VIDEODRIVER=dummy`)
+- **Screenshots Inspected:** `01_title.png`, `04_battle_stage1.png`, `06_battle_stage2.png`, `07b_victory_submitted.png`
+- **Result:** **PASS (0 Visual Defects)** — Zero-hop single-process architecture with native Pygame Thai typography, crisp transparent Pixel Art sprites (`santa_stage1.png`, `santa_stage2.png`, `ornament_bomb.png`, `cursed_orb.png`, `gift_meteor.png`, `bg_winter_night.png`), and clean TOP 5 Leaderboard UI.

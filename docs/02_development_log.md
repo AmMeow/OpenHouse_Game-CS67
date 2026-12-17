@@ -87,3 +87,18 @@
   - **Pixel Art Sprite จริง (`web/assets/sprites/`):** เจนภาพและตัดพื้นหลังโปร่งใสด้วย `backend/prepare_sprites.py` ได้แก่ `santa_stage1.png`, `santa_stage2.png`, `bg_winter_night.png`, `ornament_bomb.png`, `cursed_orb.png`, `gift_meteor.png`
   - **ระบบรองรับทีม Art (`web/assets/manifest.json` + `03_art_asset_guide.md`):** ทีม Art สามารถนำไฟล์ `.png` ใหม่มาวางทับและรีเฟรชหน้าเว็บได้ทันทีโดยไม่ต้องแก้โค้ดแม้แต่บรรทัดเดียว
   - `run_web_game.bat` — ตัวเปิดเกมเว็บ + กล้องจับมืออัตโนมัติในคลิกเดียว (เปลี่ยนพอร์ตจาก 8080 เป็น 5500 หลังตรวจเจอ Windows WinError 10013)
+
+---
+
+## ช่วงที่ 6: ย้ายกลับมา Python ล้วนด้วย Pygame-CE 60 FPS + Pixel Art Sprites (Zero-Hop Architecture)
+- **บทเรียนจากการทดสอบจริง (จุดขายตอนนำเสนอ CS67!):**
+  - จากการทดลองเปรียบเทียบระหว่าง WebSocket + Web กับ Python ล้วน พบว่า **Python Process เดียวจับมือเสถียรและหน่วงน้อยกว่า (Zero-Hop Latency)**, ซ้อนภาพกล้องจริงจางๆ ด้านหลังได้ทันที, และพร้อมต่อกล้อง Depth / RTMLib ในอนาคตได้ตรงกว่า
+  - จึงนำจุดแข็งของทั้งสองโลกมารวมกัน: **Python ล้วน + Pygame-CE 60 FPS + Pixel Art Sprites & `assets/manifest.json`** (เก็บความสวยระดับเกมอินดี้ + ทีม Art เปลี่ยนไฟล์ภาพได้โดยไม่ต้องแก้โค้ด)
+- **สิ่งที่สร้างและปรับปรุง:**
+  - `src/assets.py` — โหลดภาพ Pixel Art จาก `assets/manifest.json` แบบ Data-Driven + สร้างภาพ Hurt-Flash อัตโนมัติ
+  - `src/ui/pygame_ui.py` — ระบบ UI + ฟอนต์ไทย native บน Pygame-CE (ไม่ต้องแปลง OpenCV↔PIL ทุกเฟรม เร็วกว่าเดิมมาก)
+  - `src/pygame_game.py` & `main.py` — ตัวเกม 60 FPS เต็มรูปแบบ พร้อมปุ่ม `[V]` สลับเปิด/ปิดภาพกล้องเว็บแคมจางๆ ด้านหลัง
+  - เก็บกวาดไฟล์ทดลอง `web/` และ `backend/` ออกให้โปรเจคสะอาดเป็นระบบ
+- **การทดสอบ (Visual QA Loop รอบที่ 4):**
+  - Unit Tests ผ่าน **9/9**
+  - รัน Pygame-CE Headless Visual QA (`SDL_VIDEODRIVER=dummy`) และเปิดตรวจภาพทั้ง 4 ฉากสำคัญ (`TITLE`, `BATTLE Stage 1`, `BATTLE Stage 2`, `VICTORY`) → **ผ่าน 100% (0 บั๊ก)**

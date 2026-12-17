@@ -1,27 +1,21 @@
 {
+  "renderer": "pygame-ce",
   "states_visited": [
     "TITLE",
     "FORGE",
     "AWAKEN",
     "BATTLE",
-    "VICTORY",
-    "GAMEOVER"
+    "VICTORY"
   ],
   "screenshots": [
     "01_title.png",
     "02_forge_drawing.png",
     "03_awaken.png",
     "04_battle_stage1.png",
-    "05_battle_laser_charge.png",
     "06_battle_stage2.png",
-    "07a_victory_name_entry.png",
-    "07b_victory_submitted.png",
-    "08_gameover.png"
+    "07b_victory_submitted.png"
   ],
   "errors": [],
-  "stage2_reached": true,
-  "stage2_shield_active": true,
-  "total_damage_dealt": 549,
   "victory_rank": "S+",
   "victory_score": 14159,
   "submitted_position": 1
