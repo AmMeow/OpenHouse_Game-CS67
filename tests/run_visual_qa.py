@@ -146,7 +146,8 @@ def run_qa():
     telemetry["submitted_position"] = g.last_submitted_pos
 
     # 7. Outside TOP 5 test (#7 rank D shown below Top 5 divider!)
-    g.handle_key(ord(" "))
+    g.handle_key(ord(" "))  # VICTORY -> TITLE
+    g.handle_key(ord(" "))  # TITLE -> FORGE
     g.difficulty = "NORMAL"
     g.activate_weapon_and_stats()
     g.state = STATE_BATTLE

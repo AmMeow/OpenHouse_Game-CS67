@@ -395,7 +395,7 @@ class PygameDoodleBlade:
         px, py = index_pos
         if cx - 180 <= px <= cx + 180 and 524 <= py <= 578:
             if self._can_ui_click(now):
-                g.reset_run()
+                g.return_to_title()
 
     def _update_forge(self, index_pos, is_pinching, now: float):
         g = self.game
@@ -1070,7 +1070,7 @@ class PygameDoodleBlade:
             draw_text(surf, "[BACKSPACE] ลบตัวอักษร   •   [ENTER] บันทึกเข้า TOP 5", (cx, 558), size=16, color=RGB_GRAY, align="center")
         else:
             draw_text(surf, f"บันทึกสถิติแล้ว! อันดับที่ #{g.last_submitted_pos}", (cx, 472), size=24, color=RGB_GREEN, align="center")
-            draw_pixel_button(surf, (cx - 180, 524, 360, 54), "PRESS [SPACE] PLAY AGAIN", bg_col=(22, 163, 74), border_col=RGB_GOLD, font_size=22)
+            draw_pixel_button(surf, (cx - 180, 524, 360, 54), "กลับหน้าแรก [SPACE]", bg_col=(22, 163, 74), border_col=RGB_GOLD, font_size=22)
 
         draw_leaderboard_panel(
             surf,

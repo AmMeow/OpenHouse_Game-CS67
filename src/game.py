@@ -179,6 +179,12 @@ class DoodleBladeGame:
         self.state = STATE_FORGE
         self.state_elapsed = 0.0
 
+    def return_to_title(self):
+        """Reset run cleanly and return to TITLE screen so player can choose difficulty."""
+        self.reset_run()
+        self.state = STATE_TITLE
+        self.state_elapsed = 0.0
+
     def enter_grip_select(self):
         """Extract drawn weapon and let player pick exact hand grip point before awakening."""
         self.custom_weapon = extract_weapon_from_canvas(self.draw_canvas, self.current_element)
@@ -269,8 +275,10 @@ class DoodleBladeGame:
         if key in (ord("q"), ord("Q")):
             return False
         if key == ord(" "):
-            if self.state in (STATE_TITLE, STATE_VICTORY, STATE_GAMEOVER):
+            if self.state == STATE_TITLE:
                 self.reset_run()
+            elif self.state in (STATE_VICTORY, STATE_GAMEOVER):
+                self.return_to_title()
             elif self.state == STATE_FORGE:
                 self.enter_grip_select()
             elif self.state == STATE_GRIP:

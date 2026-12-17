@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 from src.leaderboard import LeaderboardManager, calculate_arcade_score, calculate_rank
 from src.game import DoodleBladeGame
-from src.config import STATE_VICTORY, STATE_FORGE
+from src.config import STATE_VICTORY, STATE_TITLE, STATE_FORGE
 
 
 def test_arcade_score_and_ranks():
@@ -73,7 +73,9 @@ def test_game_name_entry_and_submit():
         assert game.last_submitted_pos == 1
         assert game.leaderboard.get_top(1)[0]["name"] == "QUEE"
 
-        # After submitting, SPACE starts a new run
+        # After submitting, SPACE returns to TITLE screen first (to pick mode), then SPACE -> FORGE
+        game.handle_key(ord(" "))
+        assert game.state == STATE_TITLE
         game.handle_key(ord(" "))
         assert game.state == STATE_FORGE
 
