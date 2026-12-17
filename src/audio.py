@@ -1,17 +1,25 @@
-"""Procedural SFX synthesizer + Data-Driven BGM MusicManager (pygame.mixer)."""
+"""Zero-latency pygame.mixer SFX + Data-Driven BGM MusicManager.
+
+Uses native pygame.mixer.Sound (16 channels) instead of sounddevice.play()
+so rapid slashes, crits, grazes, and hits NEVER block or stutter the 60 FPS loop!
+"""
 
 import os
 import numpy as np
 
-try:
-    import sounddevice as sd
-    _HAS_SD = True
-except Exception:
-    sd = None
-    _HAS_SD = False
-
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 AUDIO_DIR = os.path.join(PROJECT_ROOT, "assets", "audio")
+
+
+def _ensure_mixer(sample_rate: int = 22050) -> bool:
+    try:
+        import pygame
+        if not pygame.mixer.get_init():
+            pygame.mixer.init(frequency=sample_rate, size=-16, channels=1, buffer=512)
+            pygame.mixer.set_num_channels(16)
+        return True
+    except Exception:
+        return False
 
 
 class MusicManager:
@@ -22,14 +30,11 @@ class MusicManager:
         self.muted = False
         self.volume = volume
         self.current_track = None
-        self._mixer_ready = False
-        if self.enabled:
+        self._mixer_ready = _ensure_mixer() if self.enabled else False
+        if self._mixer_ready:
             try:
                 import pygame
-                if not pygame.mixer.get_init():
-                    pygame.mixer.init(frequency=22050, size=-16, channels=1, buffer=512)
                 pygame.mixer.music.set_volume(self.volume)
-                self._mixer_ready = True
             except Exception:
                 self._mixer_ready = False
 
@@ -50,7 +55,7 @@ class MusicManager:
             import pygame
             pygame.mixer.music.load(path)
             pygame.mixer.music.set_volume(0.0 if self.muted else self.volume)
-            pygame.mixer.music.play(-1)  # Loop forever
+            pygame.mixer.music.play(-1)
             self.current_track = track_name
         except Exception:
             pass
@@ -75,81 +80,94 @@ class MusicManager:
 
 
 class SoundManager:
+    """Zero-blocking procedural 8-bit SFX via pygame.mixer.Sound."""
+
     def __init__(self, enabled=True, sample_rate=22050, master_volume: float = 0.70):
         self.sample_rate = sample_rate
         self.master_volume = max(0.0, min(1.0, float(master_volume)))
-        self.enabled = bool(enabled and _HAS_SD)
-        self._cache = {}
+        self.enabled = bool(enabled and _ensure_mixer(sample_rate))
+        self._sounds = {}
+        self._slash_combos = []
         if self.enabled:
             self._build_sounds()
 
-    def set_volume(self, master_vol: float):
-        self.master_volume = max(0.0, min(1.0, float(master_vol)))
+    def _make_sound(self, float_wave: np.ndarray):
+        import pygame
+        pcm = np.clip(float_wave * 32767.0, -32767, 32767).astype(np.int16)
+        snd = pygame.mixer.Sound(buffer=pcm.tobytes())
+        snd.set_volume(self.master_volume)
+        return snd
 
     def _build_sounds(self):
         sr = self.sample_rate
         t = np.linspace(0, 0.10, int(sr * 0.10), endpoint=False)
         noise = np.random.uniform(-1, 1, t.shape) * np.exp(-t * 28)
         tone = np.sin(2 * np.pi * (520 - 260 * t / 0.10) * t) * np.exp(-t * 20)
-        self._cache["slash"] = (0.18 * (0.6 * noise + 0.4 * tone)).astype(np.float32)
+        self._sounds["slash"] = self._make_sound(0.25 * (0.6 * noise + 0.4 * tone))
 
         t = np.linspace(0, 0.18, int(sr * 0.18), endpoint=False)
         s = (np.sin(2 * np.pi * 880 * t) + 0.6 * np.sin(2 * np.pi * 1320 * t)) * np.exp(-t * 14)
-        self._cache["crit"] = (0.22 * s).astype(np.float32)
+        self._sounds["crit"] = self._make_sound(0.28 * s)
 
         t = np.linspace(0, 0.15, int(sr * 0.15), endpoint=False)
         s = (np.sin(2 * np.pi * 1100 * t) + 0.5 * np.sin(2 * np.pi * 1650 * t)) * np.exp(-t * 18)
-        self._cache["shield"] = (0.18 * s).astype(np.float32)
+        self._sounds["shield"] = self._make_sound(0.24 * s)
 
         t = np.linspace(0, 0.16, int(sr * 0.16), endpoint=False)
         s = np.sin(2 * np.pi * (160 - 90 * t / 0.16) * t) * np.exp(-t * 15)
-        self._cache["hurt"] = (0.28 * s).astype(np.float32)
+        self._sounds["hurt"] = self._make_sound(0.34 * s)
 
         t = np.linspace(0, 0.28, int(sr * 0.28), endpoint=False)
         s = (np.sin(2 * np.pi * 240 * t) + 0.4 * np.sin(2 * np.pi * 485 * t)) * np.exp(-t * 6)
-        self._cache["laser"] = (0.20 * s).astype(np.float32)
+        self._sounds["laser"] = self._make_sound(0.26 * s)
 
         t = np.linspace(0, 0.36, int(sr * 0.36), endpoint=False)
         freqs = np.where(t < 0.12, 523.25, np.where(t < 0.24, 659.25, 783.99))
         s = np.sin(2 * np.pi * freqs * t) * np.exp(-np.mod(t, 0.12) * 10)
-        self._cache["fanfare"] = (0.20 * s).astype(np.float32)
+        self._sounds["fanfare"] = self._make_sound(0.26 * s)
 
-        # Graze (crisp high-tech tick)
         t = np.linspace(0, 0.05, int(sr * 0.05), endpoint=False)
         s = np.sin(2 * np.pi * 1760 * t) * np.exp(-t * 45)
-        self._cache["graze"] = (0.14 * s).astype(np.float32)
+        self._sounds["graze"] = self._make_sound(0.18 * s)
 
-        # Bonus Green Gift collect (bright 2-note 8-bit coin/heal chime)
         t = np.linspace(0, 0.22, int(sr * 0.22), endpoint=False)
         freqs = np.where(t < 0.09, 987.77, 1318.51)
         s = np.where((t * freqs) % 1.0 < 0.25, 1.0, -1.0) * np.exp(-np.mod(t, 0.09) * 12)
-        self._cache["bonus"] = (0.16 * s).astype(np.float32)
+        self._sounds["bonus"] = self._make_sound(0.22 * s)
 
-        # Pre-generate 12 combo-ascending slash pitches (Japanese arcade feel!)
         self._slash_combos = []
         for idx in range(12):
             base_f = 420.0 * (2.0 ** (idx / 12.0))
             t = np.linspace(0, 0.09, int(sr * 0.09), endpoint=False)
             noise = np.random.uniform(-1, 1, t.shape) * np.exp(-t * 32)
             tone = np.sin(2 * np.pi * (base_f - base_f * 0.35 * t / 0.09) * t) * np.exp(-t * 20)
-            self._slash_combos.append((0.18 * (0.45 * noise + 0.55 * tone)).astype(np.float32))
+            self._slash_combos.append(self._make_sound(0.24 * (0.45 * noise + 0.55 * tone)))
+
+    def set_volume(self, master_vol: float):
+        self.master_volume = max(0.0, min(1.0, float(master_vol)))
+        if not self.enabled:
+            return
+        for snd in self._sounds.values():
+            snd.set_volume(self.master_volume)
+        for snd in self._slash_combos:
+            snd.set_volume(self.master_volume)
 
     def play_slash(self, combo: int = 1):
-        if not self.enabled or not hasattr(self, "_slash_combos") or self.master_volume <= 0.01:
+        if not self.enabled or not self._slash_combos or self.master_volume <= 0.01:
             return
         idx = max(0, min(len(self._slash_combos) - 1, combo - 1))
         try:
-            sd.play(self._slash_combos[idx] * self.master_volume, self.sample_rate, blocking=False)
+            self._slash_combos[idx].play()
         except Exception:
             pass
 
     def play(self, name: str):
         if not self.enabled or self.master_volume <= 0.01:
             return
-        wave_arr = self._cache.get(name)
-        if wave_arr is None:
+        snd = self._sounds.get(name)
+        if snd is None:
             return
         try:
-            sd.play(wave_arr * self.master_volume, self.sample_rate, blocking=False)
+            snd.play()
         except Exception:
             pass

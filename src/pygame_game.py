@@ -114,6 +114,7 @@ class PygameDoodleBlade:
         self._cached_weapon_ref = None
         self._weapon_surface = None
         self._snap_requested = False
+        self._photo_is_victory = True
         self._victory_photo_surface = None
         self.confirm_clear_open = False
         self.lb_scroll_offset = 0
@@ -270,9 +271,10 @@ class PygameDoodleBlade:
             self._update_battle(index_pos, hand_angle, dt, now)
         elif g.state == STATE_PHOTO:
             g.photo_countdown = max(0.0, g.photo_countdown - dt)
-            if g.hand_detected and index_pos and (is_pinching or g.mouse_down):
+            # 0.5s grace period so accidental clicks/pinches right as battle ends don't skip Photo Booth!
+            if g.state_elapsed >= 0.50 and g.hand_detected and index_pos and (is_pinching or g.mouse_down):
                 px, py = index_pos
-                if 500 <= px <= 780 and 630 <= py <= 684:
+                if 500 <= px <= 780 and 624 <= py <= 676:
                     self._snap_requested = True
         elif g.state in (STATE_VICTORY, STATE_GAMEOVER):
             self._update_end_buttons(index_pos, is_pinching, now)
@@ -725,6 +727,7 @@ class PygameDoodleBlade:
                 self._save_weapon_thumbnail()
                 self._victory_photo_surface = None
                 self._snap_requested = False
+                self._photo_is_victory = True
                 g.floating_texts.clear()
                 g.particles.clear()
                 g.photo_countdown = 3.0
@@ -736,7 +739,13 @@ class PygameDoodleBlade:
                 g.time_up = True
             self._save_weapon_thumbnail()
             self._victory_photo_surface = None
-            g._enter_end_screen(victory=False)
+            self._snap_requested = False
+            self._photo_is_victory = False
+            g.floating_texts.clear()
+            g.particles.clear()
+            g.photo_countdown = 3.0
+            g.state = STATE_PHOTO
+            g.state_elapsed = 0.0
 
     # -------------------- RENDERERS --------------------
     def _render_christmas_lights(self, surf, now: float):
@@ -1236,14 +1245,15 @@ class PygameDoodleBlade:
                 g.saved_photo_path = ""
             self._snap_requested = False
             g.sound.play("bonus")
-            g._enter_end_screen(victory=True)
+            g._enter_end_screen(victory=self._photo_is_victory)
             return
 
         # Festive 8-bit Photo Booth Frame Overlay
         pygame.draw.rect(surf, RGB_GOLD, (24, 24, CANVAS_WIDTH - 48, CANVAS_HEIGHT - 48), width=6)
         pygame.draw.rect(surf, (230, 57, 70), (32, 32, CANVAS_WIDTH - 64, CANVAS_HEIGHT - 64), width=3)
-        draw_arcade_panel(surf, (300, 38, 680, 74), bg_rgba=(14, 16, 30, 220), border_col=RGB_GOLD, corner_col=(230, 57, 70))
-        draw_text(surf, "VICTORY PHOTO BOOTH! ชูอาวุธของคุณแล้วโพสท่าเลย!", (640, 75), size=24, color=RGB_GOLD, align="center")
+        draw_arcade_panel(surf, (280, 38, 720, 74), bg_rgba=(14, 16, 30, 220), border_col=RGB_GOLD, corner_col=(230, 57, 70))
+        booth_msg = "VICTORY PHOTO BOOTH! ชูอาวุธของคุณแล้วโพสท่าเลย!" if self._photo_is_victory else "PHOTO BOOTH! ถ่ายรูปคู่กับอาวุธของคุณก่อนดูคะแนน!"
+        draw_text(surf, booth_msg, (640, 75), size=23, color=RGB_GOLD, align="center")
 
         cd_num = max(1, int(math.ceil(g.photo_countdown)))
         draw_text(surf, str(cd_num), (640, 340), size=96, color=RGB_GOLD, align="center")
@@ -1265,9 +1275,10 @@ class PygameDoodleBlade:
         draw_rank_badge_text(surf, f"RANK  {r_str}", r_str, (cx, 176), size=42, align="center", elapsed=g.elapsed_time)
         draw_text(surf, f"SCORE  {info['total']:,}", (cx, 228), size=28, color=RGB_WHITE, align="center")
 
-        # Showcase Strip: Drawn Weapon + Victory Photo!
+        # Showcase Strip: Drawn Weapon + Player Photo (shown on BOTH Victory & Game Over!)
         show_y = 258
-        wpn_box = (96 if is_win and self._victory_photo_surface else cx - 44, show_y, 88, 88)
+        has_photo = self._victory_photo_surface is not None
+        wpn_box = (96 if has_photo else cx - 44, show_y, 88, 88)
         draw_arcade_panel(surf, wpn_box, bg_rgba=(10, 12, 24, 230), border_col=RGB_CYAN, corner_col=RGB_GOLD, corner_len=8)
         if self._weapon_surface is not None:
             sw, sh = self._weapon_surface.get_size()
@@ -1276,12 +1287,12 @@ class PygameDoodleBlade:
             surf.blit(w_thumb, w_thumb.get_rect(center=(wpn_box[0] + 44, wpn_box[1] + 44)))
         draw_text(surf, "อาวุธของคุณ", (wpn_box[0] + 44, show_y + 98), size=13, color=RGB_CYAN, align="center")
 
-        if is_win and self._victory_photo_surface is not None:
+        if has_photo:
             ph_box = (512, show_y, 156, 88)
             draw_arcade_panel(surf, ph_box, bg_rgba=(10, 12, 24, 230), border_col=RGB_GOLD, corner_col=(230, 57, 70), corner_len=8)
             p_thumb = pygame.transform.scale(self._victory_photo_surface, (144, 78))
             surf.blit(p_thumb, p_thumb.get_rect(center=(ph_box[0] + 78, ph_box[1] + 44)))
-            draw_text(surf, "ภาพผู้พิชิต!", (ph_box[0] + 78, show_y + 98), size=13, color=RGB_GOLD, align="center")
+            draw_text(surf, "ภาพผู้พิชิต!" if is_win else "ภาพของคุณ", (ph_box[0] + 78, show_y + 98), size=13, color=RGB_GOLD, align="center")
 
         stats = f"เวลา {format_mmss(g.battle_time)}  •  Max Combo x{g.max_combo}  •  ดาเมจ {g.total_damage_dealt:,}"
         draw_text(surf, stats, (cx, 386), size=17, color=RGB_CYAN, align="center")

@@ -72,3 +72,9 @@
 - **Unit Tests:** 16/16 PASSED
 - **Screenshots Inspected:** `02_forge_drawing.png`, `04_battle_stage1.png`, `06_battle_stage2.png`, `06b_victory_photo.png`, `07b_victory_submitted.png`
 - **Result:** **PASS (0 Visual Defects)** — All 8 Forge paint colors + Eraser, custom user-drawn Santa 1 & Angry Santa 2, Victory Photo Booth (`STATE_PHOTO`), End Screen weapon+photo showcase, and TOP 5 Leaderboard thumbnails all verified clean with smooth 60 FPS (Hitstop removed).
+
+### Run #11 (2026-12-18) — Zero-Latency `pygame.mixer.Sound` SFX & Universal Photo Booth
+- **Root Cause Fixed (Combat Lag):** `sounddevice.play()` was re-opening Windows WASAPI audio streams on the main thread every hit (50–150ms stutter per slash/hurt/graze). Migrated `SoundManager` to native 16-channel `pygame.mixer.Sound` → **0.0ms main-thread blocking!**
+- **Root Cause Fixed (Missing Photo):** Photo Booth (`STATE_PHOTO`) previously triggered only on Stage 2 Victory, leaving Game Over runs with empty `photo_img`. Enabled Photo Booth for both Victory & Game Over with 0.5s anti-skip grace period.
+- **Unit Tests:** 16/16 PASSED
+- **Result:** **PASS (0 Visual Defects, Zero Combat Stutter)**

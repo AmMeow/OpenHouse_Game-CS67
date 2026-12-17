@@ -163,6 +163,9 @@ def run_qa():
     g.max_combo = 4
     g.player_hp = 0
     surf = tick(2)
+    assert g.state == STATE_PHOTO, f"Expected PHOTO on gameover, got {g.state}"
+    app._snap_requested = True
+    surf = tick(2)
     assert g.state == STATE_GAMEOVER
     for ch in "NEWBIE":
         g.handle_key(ord(ch))
