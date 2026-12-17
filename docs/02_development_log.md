@@ -133,3 +133,13 @@
   - **ปุ่มแตะด้วยมือ/เมาส์ไร้คีย์บอร์ด:** แตะปุ่ม `START`, `NORMAL/HARDCORE`, `CLEAR`, `FINISH`, `PLAY AGAIN` ได้ตรงๆ
   - **กด `[F]` สลับเต็มจอ (Fullscreen)** สำหรับจอทีวี/โปรเจกเตอร์หน้าบูธ
 - **Visual QA Loop รอบที่ 6:** Unit Tests ผ่าน **10/10** + จับและแก้บั๊ก `UnboundLocalError` ทันที + ตรวจภาพแคปจอผ่าน 100%
+
+---
+
+## ช่วงที่ 10: Master Volume Slider 8-bit & Swept Blade Hitbox + i-frames
+- **แถบปรับเสียง 8-bit (`VOL [-] ▓▓▓▓▓▓▓░░░ [+]`):** มุมบนซ้ายคุม Master Volume ทั้ง BGM และ SFX พร้อมกัน คลิกลาก/แตะปุ่ม หรือกด `-` / `+` ได้ตลอดเวลา
+- **อัปเกรด Hitbox แบบมืออาชีพ (`src/physics.py`):**
+  - **Swept Blade Segment Collision:** เช็คการชนตามแนวใบดาบจริง (ด้าม→ปลาย) + เส้นทางที่มือสะบัดผ่านจากเฟรมก่อน (Anti-Tunneling สะบัดเร็วแค่ไหนก็ไม่ทะลุบอสหรือกล่องโบนัส)
+  - **i-frames 0.8 วินาที + Core Hurtbox 6px:** กะพริบตัวหลังโดนตี ป้องกันเลือดหายวูบทีเดียวหลายลูก
+  - **โหมด `[H]` Hitbox Debug Overlay:** เปิด/ปิดเส้นแนวใบดาบสีเขียว, วงบอส/กระสุนสีแดง, จุด Core สีขาว, และวง Graze สีฟ้า สำหรับจูนเกมและโชว์พรีเซนต์ CS67
+- **Visual QA Loop รอบที่ 7:** Unit Tests ผ่าน **14/14** (เพิ่ม `tests/test_physics_and_volume.py`) + ตรวจภาพ `01_title.png` และ `05_hitbox_debug.png` ผ่าน 100%

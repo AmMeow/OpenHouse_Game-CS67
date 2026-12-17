@@ -40,6 +40,7 @@ from src.entities.boss import BonusGift
 from src.entities.effects import Particle, FloatingText
 from src.game import DoodleBladeGame
 from src.leaderboard import DEFAULT_SCORES_PATH
+from src.physics import compute_blade_segment, swept_blade_hits_circle
 from src.tracking.base import TrackingFrame
 from src.ui.pygame_ui import (
     RANK_COLORS,
@@ -90,12 +91,16 @@ class PygameDoodleBlade:
 
         self.headless = headless
         self.fullscreen = False
+        self.show_hitboxes = False
+        self.master_volume = 0.70
         self.game = DoodleBladeGame(sound_enabled=sound_enabled, leaderboard_path=leaderboard_path)
         self.music = MusicManager(enabled=(sound_enabled and not headless))
+        self.set_master_volume(self.master_volume)
         self.music.play_track("bgm_menu")
         # bg_mode: 0 = Clear Camera Only (Default, crisp like original), 1 = Camera + Soft Winter Scene, 2 = Winter Scene Only
         self.bg_mode = 0
         self._last_ui_click = -10.0
+        self._last_hand_angle = 0.0
         self._cached_weapon_ref = None
         self._weapon_surface = None
         bg = self.assets.get("bg")
@@ -106,6 +111,11 @@ class PygameDoodleBlade:
             self._soft_bg = None
         self._dim_overlay = pygame.Surface((CANVAS_WIDTH, CANVAS_HEIGHT), pygame.SRCALPHA)
         self._dim_overlay.fill((16, 14, 24, 115))
+
+    def set_master_volume(self, vol: float):
+        self.master_volume = round(max(0.0, min(1.0, float(vol))), 2)
+        self.music.set_volume(self.master_volume)
+        self.game.sound.set_volume(self.master_volume)
 
     def _ensure_weapon_surface(self):
         w = self.game.custom_weapon
@@ -131,6 +141,23 @@ class PygameDoodleBlade:
         elif event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
                 return False
+            # Toggle Hitbox Debug Overlay with [H] (outside name entry)
+            if event.key == pygame.K_h and not (
+                self.game.state in (STATE_VICTORY, STATE_GAMEOVER) and not self.game.score_submitted
+            ):
+                self.show_hitboxes = not self.show_hitboxes
+                return True
+            # Master Volume shortcuts: [-] and [=]/[+] (outside name entry)
+            if event.key in (pygame.K_MINUS, pygame.K_KP_MINUS) and not (
+                self.game.state in (STATE_VICTORY, STATE_GAMEOVER) and not self.game.score_submitted
+            ):
+                self.set_master_volume(self.master_volume - 0.10)
+                return True
+            if event.key in (pygame.K_EQUALS, pygame.K_PLUS, pygame.K_KP_PLUS) and not (
+                self.game.state in (STATE_VICTORY, STATE_GAMEOVER) and not self.game.score_submitted
+            ):
+                self.set_master_volume(self.master_volume + 0.10)
+                return True
             # Toggle Fullscreen with [F] (outside name entry)
             if event.key == pygame.K_f and not self.headless and not (
                 self.game.state in (STATE_VICTORY, STATE_GAMEOVER) and not self.game.score_submitted
@@ -175,6 +202,11 @@ class PygameDoodleBlade:
             flake.update(dt)
 
         index_pos, is_pinching, hand_angle = g._resolve_input(tracking)
+        self._last_hand_angle = hand_angle
+
+        # Check Top-Left Master Volume Slider interaction (everywhere except FORGE)
+        if g.state != STATE_FORGE:
+            self._update_volume_slider(index_pos, is_pinching, now)
 
         # --- State Logic Updates ---
         if g.state == STATE_TITLE:
@@ -266,6 +298,10 @@ class PygameDoodleBlade:
             col = (int(r * alpha), int(gr * alpha), int(b * alpha))
             draw_text(surf, ft.text, (ft.x, ft.y), size=ft.font_size, color=col, align="center")
 
+        # Top-Left 8-Bit Master Volume Slider (shown on TITLE, BATTLE, VICTORY, GAMEOVER)
+        if g.state != STATE_FORGE:
+            self._render_volume_slider(surf)
+
         # Gentle Screen Shake (battle only)
         ox, oy = 0, 0
         if g.shake_timer > 0 and g.state == STATE_BATTLE:
@@ -283,6 +319,48 @@ class PygameDoodleBlade:
             self._last_ui_click = now
             return True
         return False
+
+    def _update_volume_slider(self, index_pos, is_pinching, now: float):
+        """Interactive 8-bit Master Volume widget at top-left (18, 18, 226, 36)."""
+        g = self.game
+        if not (g.hand_detected and index_pos and (is_pinching or g.mouse_down)):
+            return
+        px, py = index_pos
+        if not (18 <= px <= 244 and 18 <= py <= 54):
+            return
+        # [-] button: x=68..92
+        if 66 <= px <= 94:
+            if self._can_ui_click(now):
+                self.set_master_volume(self.master_volume - 0.10)
+        # [+] button: x=212..238
+        elif 210 <= px <= 240:
+            if self._can_ui_click(now):
+                self.set_master_volume(self.master_volume + 0.10)
+        # Slider bar drag/click: x=98..206
+        elif 96 <= px <= 208:
+            ratio = (px - 98.0) / 108.0
+            self.set_master_volume(round(ratio * 10) / 10.0)
+
+    def _render_volume_slider(self, surf):
+        """Compact 8-bit Master Volume bar in top-left corner."""
+        x, y, w, h = 18, 18, 226, 36
+        draw_arcade_panel(surf, (x, y, w, h), bg_rgba=(14, 16, 30, 220), border_col=(90, 100, 130), corner_col=RGB_GOLD, corner_len=6)
+        vol_col = RGB_GRAY if (self.music.muted or self.master_volume <= 0.01) else RGB_GOLD
+        draw_text(surf, "VOL", (x + 12, y + h // 2), size=15, color=vol_col, align="midleft")
+        # [-] button
+        pygame.draw.rect(surf, (38, 44, 68), (x + 50, y + 7, 22, 22))
+        pygame.draw.rect(surf, RGB_GOLD, (x + 50, y + 7, 22, 22), width=2)
+        draw_text(surf, "-", (x + 61, y + 18), size=16, color=RGB_WHITE, align="center", shadow=False)
+        # 10 segmented volume blocks (x+78 .. x+186)
+        filled = 0 if self.music.muted else int(round(self.master_volume * 10))
+        for i in range(10):
+            bx = x + 78 + i * 11
+            col = (74, 222, 128) if i < 7 else ((255, 209, 102) if i < 9 else (239, 68, 68))
+            pygame.draw.rect(surf, col if i < filled else (28, 32, 48), (bx, y + 10, 8, 16))
+        # [+] button
+        pygame.draw.rect(surf, (38, 44, 68), (x + 194, y + 7, 22, 22))
+        pygame.draw.rect(surf, RGB_GOLD, (x + 194, y + 7, 22, 22), width=2)
+        draw_text(surf, "+", (x + 205, y + 18), size=16, color=RGB_WHITE, align="center", shadow=False)
 
     def _update_title_buttons(self, index_pos, is_pinching, now):
         g = self.game
@@ -431,21 +509,29 @@ class PygameDoodleBlade:
                     g.boss.shoot_homing(aim_x, aim_y)
             g.last_boss_attack_time = now
 
+        if g.invuln_timer > 0.0:
+            g.invuln_timer = max(0.0, g.invuln_timer - dt)
+
         if g.hand_detected and index_pos:
             hand_center = index_pos
-            speed = math.hypot(hand_center[0] - g.slash_trail[-1][0], hand_center[1] - g.slash_trail[-1][1]) / dt if g.slash_trail else 0.0
+            prev_hand = g.slash_trail[-1] if g.slash_trail else hand_center
+            speed = math.hypot(hand_center[0] - prev_hand[0], hand_center[1] - prev_hand[1]) / dt if g.slash_trail else 0.0
             g.slash_trail.append(hand_center)
             if len(g.slash_trail) > 9:
                 g.slash_trail.pop(0)
 
-            boss_dist = math.hypot(hand_center[0] - g.boss.cx, hand_center[1] - g.boss.cy)
-            weapon_reach = g.boss.hitbox_radius + g.custom_weapon.reach * 0.80
-            if boss_dist < weapon_reach and speed > 420.0 and (now - g.last_hit_time) >= 0.16:
+            # Swept Blade Segment Hitbox vs Boss (anti-tunneling & orientation-accurate!)
+            boss_hit = swept_blade_hits_circle(
+                prev_hand, hand_center, hand_angle, g.custom_weapon.reach, g.boss.cx, g.boss.cy, g.boss.hitbox_radius
+            )
+            if boss_hit and speed > 420.0 and (now - g.last_hit_time) >= 0.16:
                 g._apply_player_slash(hand_center, g.custom_weapon.element_data["color_bgr"], now)
 
-            # Slash Bonus Green Gift (+15 HP + 500 Score + +1 Combo!)
+            # Swept Blade Hitbox vs Bonus Green Gift (+15 HP + 500 Score + +1 Combo!)
             for gift in g.bonus_gifts:
-                if gift.alive and math.hypot(hand_center[0] - gift.x, hand_center[1] - gift.y) < (gift.radius + 46) and speed > 280.0:
+                if gift.alive and speed > 260.0 and swept_blade_hits_circle(
+                    prev_hand, hand_center, hand_angle, g.custom_weapon.reach, gift.x, gift.y, gift.radius + 14
+                ):
                     gift.alive = False
                     heal_amt = 15
                     g.player_hp = min(g.player_max_hp, g.player_hp + heal_amt)
@@ -457,18 +543,19 @@ class PygameDoodleBlade:
                     for _ in range(14):
                         g.particles.append(Particle(gift.x, gift.y, random.uniform(-220, 220), random.uniform(-220, 220), (80, 240, 90), radius=5, life=0.5))
 
+            # Fair Bullet-Hell Core Hurtbox (6px) + i-frames (0.8s) + GRAZE (+50)
+            core_r = 6
             dmg_mult = 1.25 if is_hc else 1.0
             for proj in g.boss.projectiles:
                 if not proj.alive:
                     continue
                 p_dist = math.hypot(hand_center[0] - proj.x, hand_center[1] - proj.y)
-                if p_dist < (proj.radius + 8):
+                if p_dist < (proj.radius + core_r):
                     proj.alive = False
                     base_d = 14 if proj.is_homing else (16 if proj.is_meteor else 10)
                     p_dmg = int(round(base_d * dmg_mult))
                     g._apply_player_damage(p_dmg, hand_center, now, label=f"-{p_dmg} HP")
                 elif not proj.grazed and p_dist < (proj.radius + 36):
-                    # Bullet-Hell GRAZE Near-Miss Bonus!
                     proj.grazed = True
                     g.bonus_score += 50
                     g.graze_count += 1
@@ -546,7 +633,7 @@ class PygameDoodleBlade:
 
         # 8-Bit Beveled Start CTA Button
         draw_pixel_button(surf, (cx - 180, 524, 360, 54), "PRESS [SPACE] TO START!", bg_col=(22, 163, 74), border_col=RGB_GOLD, font_size=22)
-        draw_text(surf, "[V] สลับกล้อง  •  [M] เพลง  •  [F] เต็มจอ Fullscreen", (cx, 608), size=15, color=RGB_GRAY, align="center")
+        draw_text(surf, "[V] กล้อง  •  [M] ปิดเสียง  •  [-/+] ปรับเสียง  •  [F] เต็มจอ  •  [H] Hitbox", (cx, 608), size=14, color=RGB_GRAY, align="center")
 
         draw_leaderboard_panel(surf, (770, 76, 462, 568), g.leaderboard.get_top(5))
 
@@ -757,11 +844,13 @@ class PygameDoodleBlade:
                 rot = pygame.transform.rotate(scaled, hand_angle)
                 surf.blit(rot, rot.get_rect(center=(index_pos[0], index_pos[1] - int(sh * 0.28))))
 
-            # 8-Bit Pixel Dodge Core Crosshair
+            # 8-Bit Pixel Dodge Core Crosshair (blinks during 0.8s i-frames!)
             hx, hy = int(index_pos[0]), int(index_pos[1])
-            pygame.draw.rect(surf, el_rgb, (hx - 12, hy - 12, 24, 24), width=3)
-            pygame.draw.rect(surf, RGB_WHITE, (hx - 5, hy - 5, 10, 10))
-            pygame.draw.rect(surf, el_rgb, (hx - 2, hy - 2, 4, 4))
+            invuln_blink = g.invuln_timer > 0 and int(now * 24) % 2 == 0
+            if not invuln_blink:
+                pygame.draw.rect(surf, RGB_CYAN if g.invuln_timer > 0 else el_rgb, (hx - 12, hy - 12, 24, 24), width=3)
+                pygame.draw.rect(surf, RGB_WHITE, (hx - 5, hy - 5, 10, 10))
+                pygame.draw.rect(surf, el_rgb, (hx - 2, hy - 2, 4, 4))
 
             if g.custom_weapon.element_key == "ICE" and g.ice_shield_ready:
                 for fi in range(4):
@@ -820,6 +909,36 @@ class PygameDoodleBlade:
 
         if not g.hand_detected:
             draw_text(surf, "ยกมือขึ้นมาหน้ากล้องเพื่อควบคุมอาวุธ", (CANVAS_WIDTH // 2, CANVAS_HEIGHT - 112), size=19, color=RGB_GOLD, align="center")
+
+        # [H] Hitbox Debug Overlay (great for tuning & live CS67 technical demos!)
+        if self.show_hitboxes:
+            self._render_hitbox_debug(surf, index_pos, hand_angle)
+
+    def _render_hitbox_debug(self, surf, index_pos, hand_angle):
+        g = self.game
+        b = g.boss
+        # Boss hurtbox (Red)
+        pygame.draw.circle(surf, (255, 60, 60), (int(b.cx), int(b.cy)), b.hitbox_radius, 2)
+        # Projectile hurtboxes (Red) & Graze rings (Cyan)
+        for p in b.projectiles:
+            if p.alive:
+                pygame.draw.circle(surf, (255, 60, 60), (int(p.x), int(p.y)), p.radius, 2)
+                pygame.draw.circle(surf, (80, 220, 255), (int(p.x), int(p.y)), p.radius + 36, 1)
+        # Bonus Gift pickup circle (Green)
+        for gift in g.bonus_gifts:
+            if gift.alive:
+                pygame.draw.circle(surf, (80, 255, 110), (int(gift.x), int(gift.y)), gift.radius + 14, 2)
+        # Player Core (White 6px) + Blade Segment (Green) + Swept Segment (Yellow)
+        if g.hand_detected and index_pos:
+            hx, hy = int(index_pos[0]), int(index_pos[1])
+            pygame.draw.circle(surf, RGB_WHITE, (hx, hy), 6, 2)
+            hilt, tip = compute_blade_segment(index_pos, hand_angle, g.custom_weapon.reach)
+            pygame.draw.line(surf, (80, 255, 110), (int(hilt[0]), int(hilt[1])), (int(tip[0]), int(tip[1])), 3)
+            pygame.draw.circle(surf, (80, 255, 110), (int(tip[0]), int(tip[1])), 5)
+            if len(g.slash_trail) >= 2:
+                prev = g.slash_trail[-2]
+                pygame.draw.line(surf, RGB_GOLD, (int(prev[0]), int(prev[1])), (hx, hy), 2)
+        draw_text(surf, "[H] HITBOX DEBUG: ON", (22, 62), size=14, color=RGB_GREEN)
 
     def _render_end_screen(self, surf):
         g = self.game

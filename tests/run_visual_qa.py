@@ -99,6 +99,12 @@ def run_qa():
         surf = tick(1)
     save_shot("04_battle_stage1.png", surf)
 
+    # 4b. BATTLE Stage 1 with [H] Hitbox Debug Overlay ON!
+    app.show_hitboxes = True
+    surf = tick(1)
+    save_shot("05_hitbox_debug.png", surf)
+    app.show_hitboxes = False
+
     # 5. BATTLE Stage 2 (Krampus Santa Overlord + Frost Barrier + Gift Rain!)
     g.boss.hp = 0
     tick(2)

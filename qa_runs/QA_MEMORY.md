@@ -50,3 +50,9 @@
 - **Defect Caught & Fixed During Run:** `UnboundLocalError: FloatingText` in `_update_battle` caused by redundant local imports shadowing the top-level import → removed redundant local imports and re-verified clean.
 - **Screenshots Inspected:** `01_title.png`, `02_forge_drawing.png`, `04_battle_stage1.png`
 - **Result:** **PASS (0 Visual Defects)** — Verified 8-bit top Christmas string lights, `NORMAL/HARDCORE` toggle, Forge `CLEAR` + `FINISH` touch buttons, floating 8-bit `bonus_gift.png`, and `GRAZE +50` trigger.
+
+### Run #7 (2026-12-18) — Master Volume Slider, Swept Blade Hitbox, 0.8s i-frames & [H] Debug
+- **Unit Tests:** 14/14 PASSED (`test_game_logic.py` + `test_leaderboard.py` + `test_physics_and_volume.py`)
+- **Screenshots Inspected:** `01_title.png`, `05_hitbox_debug.png`
+- **Visual Polish Fixed:** Shortened `[H] HITBOX DEBUG: ON` label at `(22, 62)` so it stays strictly beneath the top-left Volume Slider without touching the Boss HP bar.
+- **Result:** **PASS (0 Visual Defects)**

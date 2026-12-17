@@ -55,6 +55,15 @@ class MusicManager:
         except Exception:
             pass
 
+    def set_volume(self, master_vol: float):
+        self.volume = max(0.0, min(1.0, float(master_vol))) * 0.55
+        if self._mixer_ready:
+            try:
+                import pygame
+                pygame.mixer.music.set_volume(0.0 if self.muted else self.volume)
+            except Exception:
+                pass
+
     def toggle_mute(self):
         self.muted = not self.muted
         if self._mixer_ready:
@@ -66,12 +75,16 @@ class MusicManager:
 
 
 class SoundManager:
-    def __init__(self, enabled=True, sample_rate=22050):
+    def __init__(self, enabled=True, sample_rate=22050, master_volume: float = 0.70):
         self.sample_rate = sample_rate
+        self.master_volume = max(0.0, min(1.0, float(master_volume)))
         self.enabled = bool(enabled and _HAS_SD)
         self._cache = {}
         if self.enabled:
             self._build_sounds()
+
+    def set_volume(self, master_vol: float):
+        self.master_volume = max(0.0, min(1.0, float(master_vol)))
 
     def _build_sounds(self):
         sr = self.sample_rate
@@ -122,21 +135,21 @@ class SoundManager:
             self._slash_combos.append((0.18 * (0.45 * noise + 0.55 * tone)).astype(np.float32))
 
     def play_slash(self, combo: int = 1):
-        if not self.enabled or not hasattr(self, "_slash_combos"):
+        if not self.enabled or not hasattr(self, "_slash_combos") or self.master_volume <= 0.01:
             return
         idx = max(0, min(len(self._slash_combos) - 1, combo - 1))
         try:
-            sd.play(self._slash_combos[idx], self.sample_rate, blocking=False)
+            sd.play(self._slash_combos[idx] * self.master_volume, self.sample_rate, blocking=False)
         except Exception:
             pass
 
     def play(self, name: str):
-        if not self.enabled:
+        if not self.enabled or self.master_volume <= 0.01:
             return
         wave_arr = self._cache.get(name)
         if wave_arr is None:
             return
         try:
-            sd.play(wave_arr, self.sample_rate, blocking=False)
+            sd.play(wave_arr * self.master_volume, self.sample_rate, blocking=False)
         except Exception:
             pass

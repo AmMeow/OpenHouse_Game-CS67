@@ -99,6 +99,7 @@ class DoodleBladeGame:
         self.bonus_gifts = []
         self.next_gift_time = 7.5
         self.hitstop_timer = 0.0
+        self.invuln_timer = 0.0
         self.final_score_info = None
         self.player_name_input = ""
         self.score_submitted = False
@@ -154,6 +155,7 @@ class DoodleBladeGame:
         self.bonus_gifts.clear()
         self.next_gift_time = self.elapsed_time + 7.5
         self.hitstop_timer = 0.0
+        self.invuln_timer = 0.0
         self.battle_time = 0.0
         self.final_score_info = None
         self.player_name_input = ""
@@ -693,8 +695,11 @@ class DoodleBladeGame:
             )
 
     def _apply_player_damage(self, dmg: int, hand_center, now: float, label: str):
+        if self.invuln_timer > 0.0:
+            return
         if self.custom_weapon.element_key == "ICE" and self.ice_shield_ready:
             self.ice_shield_ready = False
+            self.invuln_timer = 0.65
             self.last_player_hurt_time = now
             self.sound.play("shield")
             self.floating_texts.append(FloatingText("BLOCKED!", hand_center[0], hand_center[1] - 42, color=RGB_CYAN, font_size=22))
@@ -702,6 +707,7 @@ class DoodleBladeGame:
 
         self.player_hp = max(0, self.player_hp - dmg)
         self.combo_count = 0
+        self.invuln_timer = 0.80
         self.last_player_hurt_time = now
         self.sound.play("hurt")
         self.trigger_shake(0.10, 4)
