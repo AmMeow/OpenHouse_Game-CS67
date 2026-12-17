@@ -98,6 +98,7 @@ class DoodleBladeGame:
         self.last_boss_attack_time = 0.0
         self.last_laser_tick = -10.0
         self.battle_time = 0.0
+        self.time_up = False
 
         # Arcade Scoring, Difficulty & Name Entry state
         self.difficulty = "NORMAL"  # "NORMAL" or "HARDCORE" (x1.5 score!)
@@ -179,6 +180,7 @@ class DoodleBladeGame:
         self.hitstop_timer = 0.0
         self.invuln_timer = 0.0
         self.battle_time = 0.0
+        self.time_up = False
         self.final_score_info = None
         self.player_name_input = ""
         self.score_submitted = False

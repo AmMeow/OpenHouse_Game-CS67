@@ -18,6 +18,7 @@ from src.config import (
     CANVAS_WIDTH,
     CANVAS_HEIGHT,
     WINDOW_TITLE,
+    MAX_BATTLE_TIME,
     STATE_TITLE,
     STATE_FORGE,
     STATE_GRIP,
@@ -676,7 +677,9 @@ class PygameDoodleBlade:
                 g.state = STATE_PHOTO
                 g.state_elapsed = 0.0
                 g.sound.play("fanfare")
-        elif g.player_hp <= 0:
+        elif g.player_hp <= 0 or g.battle_time >= MAX_BATTLE_TIME:
+            if g.battle_time >= MAX_BATTLE_TIME:
+                g.time_up = True
             self._save_weapon_thumbnail()
             self._victory_photo_surface = None
             g._enter_end_screen(victory=False)
@@ -1032,13 +1035,23 @@ class PygameDoodleBlade:
             msg = "WARNING! ลำแสงดาวเหนือคู่ — หลบด่วน!" if b.form == 2 else "WARNING! ลำแสงดาวเหนือ — หลบด่วน!"
             draw_text(surf, msg, (CANVAS_WIDTH // 2, wy), size=22, color=RGB_RED, align="center")
 
-        # --- Top-Right Arcade Score & Time ---
-        hud_h = 84 if g.difficulty == "HARDCORE" else 68
-        draw_arcade_panel(surf, (CANVAS_WIDTH - 228, 18, 206, hud_h), bg_rgba=(14, 16, 30, 224), border_col=RGB_GOLD, corner_col=RGB_GOLD, corner_len=10)
-        draw_text(surf, f"SCORE  {g.get_live_score():,}", (CANVAS_WIDTH - 38, 38), size=19, color=RGB_GOLD, align="midright")
-        draw_text(surf, f"TIME   {format_mmss(g.battle_time)}", (CANVAS_WIDTH - 38, 66), size=17, color=RGB_WHITE, align="midright")
+        # --- Top-Right Arcade Score & 3-Min Countdown Timer Bar ---
+        rem_time = max(0.0, MAX_BATTLE_TIME - g.battle_time)
+        rem_ratio = rem_time / MAX_BATTLE_TIME
+        hud_h = 98 if g.difficulty == "HARDCORE" else 82
+        draw_arcade_panel(surf, (CANVAS_WIDTH - 236, 18, 214, hud_h), bg_rgba=(14, 16, 30, 224), border_col=RGB_GOLD, corner_col=RGB_GOLD, corner_len=10)
+        draw_text(surf, f"SCORE  {g.get_live_score():,}", (CANVAS_WIDTH - 36, 36), size=19, color=RGB_GOLD, align="midright")
+
+        time_col = RGB_RED if rem_time <= 30.0 else (RGB_GOLD if rem_time <= 60.0 else RGB_WHITE)
+        if rem_time <= 30.0 and int(now * 6) % 2 == 0:
+            time_col = RGB_WHITE
+        draw_text(surf, f"TIME   {format_mmss(rem_time)}", (CANVAS_WIDTH - 36, 62), size=17, color=time_col, align="midright")
+
+        # Small 8-bit countdown warning bar under TIME
+        tbar_col = (239, 68, 68) if rem_time <= 30.0 else ((255, 209, 102) if rem_time <= 60.0 else (74, 222, 128))
+        draw_bar(surf, (CANVAS_WIDTH - 222, 76, 186, 12), rem_ratio, tbar_col, border_col=(90, 100, 130), segmented=False)
         if g.difficulty == "HARDCORE":
-            draw_text(surf, "HARDCORE x1.5", (CANVAS_WIDTH - 38, 88), size=13, color=RGB_RED, align="midright")
+            draw_text(surf, "HARDCORE x1.5", (CANVAS_WIDTH - 36, 102), size=13, color=RGB_RED, align="midright")
 
         # --- Bottom-Left Player HP & Combo ---
         draw_arcade_panel(surf, (24, CANVAS_HEIGHT - 88, 312, 66), bg_rgba=(18, 22, 38, 224), border_col=RGB_GOLD, corner_col=RGB_GOLD, corner_len=12)
@@ -1175,7 +1188,8 @@ class PygameDoodleBlade:
         draw_arcade_panel(surf, (744, 76, 488, 568), border_col=RGB_GOLD, corner_col=bcol)
 
         cx = 48 + 336
-        draw_text(surf, "MERRY VICTORY!" if is_win else "GAME OVER", (cx, 120), size=36, color=RGB_GOLD if is_win else RGB_RED, align="center")
+        end_heading = "MERRY VICTORY!" if is_win else ("TIME'S UP!" if g.time_up else "GAME OVER")
+        draw_text(surf, end_heading, (cx, 120), size=36, color=RGB_GOLD if is_win else RGB_RED, align="center")
         r_str = info["rank"]
         draw_rank_badge_text(surf, f"RANK  {r_str}", r_str, (cx, 176), size=42, align="center", elapsed=g.elapsed_time)
         draw_text(surf, f"SCORE  {info['total']:,}", (cx, 228), size=28, color=RGB_WHITE, align="center")

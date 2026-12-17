@@ -3,6 +3,7 @@
 CANVAS_WIDTH = 1280
 CANVAS_HEIGHT = 720
 WINDOW_TITLE = "Doodle Blade: Christmas Boss Battle (Beta)"
+MAX_BATTLE_TIME = 180.0  # 3-minute arcade time limit per run
 
 # Christmas Night Theme Colors (BGR for OpenCV)
 COLOR_BG_DARK = (32, 18, 16)          # Deep winter midnight blue

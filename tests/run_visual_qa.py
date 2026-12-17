@@ -40,9 +40,9 @@ def run_qa():
         mock_cam[y, :, 1] = min(255, 48 + y // 14)
         mock_cam[y, :, 2] = min(255, 45 + y // 16)
 
-    g.leaderboard.add_entry("SANTA_SLAY", 21450, "SSS", "THUNDER", 2, 52.0)
-    g.leaderboard.add_entry("FROST_KING", 17820, "S", "ICE", 2, 68.0)
-    g.leaderboard.add_entry("FIRE_BLADE", 14600, "A", "FIRE", 2, 85.0)
+    g.leaderboard.add_entry("SANTA_SLAY", 26450, "SSS", "THUNDER", 2, 52.0)
+    g.leaderboard.add_entry("FROST_KING", 21820, "S", "ICE", 2, 68.0)
+    g.leaderboard.add_entry("FIRE_BLADE", 16600, "A", "FIRE", 2, 85.0)
     g.leaderboard.add_entry("TOXIC_ELF", 11200, "B", "TOXIC", 2, 102.0)
     g.leaderboard.add_entry("SNOW_HERO", 7400, "C", "ICE", 2, 128.0)
 

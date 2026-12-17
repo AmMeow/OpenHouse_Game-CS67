@@ -49,11 +49,11 @@ def calculate_arcade_score(
 
 
 def calculate_rank(score: int, victory: bool = True) -> str:
-    if score >= 20000:
+    if score >= 25000:
         return "SSS"
-    if score >= 17000:
+    if score >= 20000:
         return "S"
-    if score >= 14000:
+    if score >= 15000:
         return "A"
     if score >= 10000:
         return "B"

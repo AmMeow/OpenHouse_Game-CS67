@@ -12,10 +12,10 @@ from src.config import STATE_VICTORY, STATE_TITLE, STATE_FORGE
 
 
 def test_arcade_score_and_ranks():
-    assert calculate_rank(21500) == "SSS"
-    assert calculate_rank(20000) == "SSS"
-    assert calculate_rank(17500) == "S"
-    assert calculate_rank(14000) == "A"
+    assert calculate_rank(25500) == "SSS"
+    assert calculate_rank(25000) == "SSS"
+    assert calculate_rank(20000) == "S"
+    assert calculate_rank(15000) == "A"
     assert calculate_rank(10000) == "B"
     assert calculate_rank(5000) == "C"
     assert calculate_rank(4999) == "D"
