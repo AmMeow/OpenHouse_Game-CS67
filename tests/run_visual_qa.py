@@ -85,7 +85,11 @@ def run_qa():
     surf = tick(80)
     assert g.state == STATE_BATTLE, f"Expected BATTLE, got {g.state}"
 
-    # 4. BATTLE Stage 1 (Dark Santa Pixel Art!)
+    # 4. BATTLE Stage 1 (Dark Santa + Bonus Green Gift!)
+    from src.entities.boss import BonusGift
+    bgift = BonusGift()
+    bgift.x, bgift.y, bgift.base_y = 320.0, 410.0, 410.0
+    g.bonus_gifts.append(bgift)
     g.boss.shoot_spread(640, 520)
     g.boss.shoot_homing(640, 520)
     for i in range(18):

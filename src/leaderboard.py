@@ -18,6 +18,8 @@ def calculate_arcade_score(
     player_max_hp: int,
     victory: bool,
     stage_reached: int,
+    bonus_score: int = 0,
+    difficulty: str = "NORMAL",
 ) -> Dict[str, Any]:
     """Compute transparent arcade score breakdown and letter rank."""
     dmg_pts = max(0, int(total_damage))
@@ -26,8 +28,11 @@ def calculate_arcade_score(
     speed_pts = max(0, int((180.0 - max(0.0, clear_time_sec)) * 25)) if victory else 0
     hp_ratio = max(0.0, min(1.0, player_hp / max(1, player_max_hp)))
     hp_pts = int(hp_ratio * 1500) if victory else 0
+    extra_pts = max(0, int(bonus_score))
 
-    total = dmg_pts + combo_pts + stage_pts + speed_pts + hp_pts
+    subtotal = dmg_pts + combo_pts + stage_pts + speed_pts + hp_pts + extra_pts
+    mult = 1.5 if str(difficulty).upper() == "HARDCORE" else 1.0
+    total = int(round(subtotal * mult))
     rank = calculate_rank(total, victory)
 
     return {
@@ -38,6 +43,8 @@ def calculate_arcade_score(
         "stage_pts": stage_pts,
         "speed_pts": speed_pts,
         "hp_pts": hp_pts,
+        "bonus_pts": extra_pts,
+        "difficulty_mult": mult,
     }
 
 

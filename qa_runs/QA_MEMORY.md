@@ -44,3 +44,9 @@
 - **Unit Tests:** 9/9 PASSED
 - **Screenshots Inspected:** `01_title.png`, `04_battle_stage1.png`, `06_battle_stage2.png`, `07b_victory_submitted.png`
 - **Result:** **PASS (0 Visual Defects)** — Cohesive 8-bit NES visual language across stepped pixel panels, segmented HP bars, 64x64 quantized Santa bosses, 8-bit pixelated drawn weapon, chunky pixel slash/thunder/laser/octagon-barrier VFX, and 4 full-length 8-bit BGM tracks (`bgm_menu`, `bgm_boss1`, `bgm_boss2`, `bgm_victory`).
+
+### Run #6 (2026-12-18) — Booth Arcade Gameplay & 8-Bit Game Feel Pack
+- **Unit Tests:** 10/10 PASSED (`test_game_logic.py` + `test_leaderboard.py` incl. Hardcore x1.5 & Bonus Score)
+- **Defect Caught & Fixed During Run:** `UnboundLocalError: FloatingText` in `_update_battle` caused by redundant local imports shadowing the top-level import → removed redundant local imports and re-verified clean.
+- **Screenshots Inspected:** `01_title.png`, `02_forge_drawing.png`, `04_battle_stage1.png`
+- **Result:** **PASS (0 Visual Defects)** — Verified 8-bit top Christmas string lights, `NORMAL/HARDCORE` toggle, Forge `CLEAR` + `FINISH` touch buttons, floating 8-bit `bonus_gift.png`, and `GRAZE +50` trigger.

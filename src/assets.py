@@ -43,8 +43,8 @@ class AssetManager:
                     flash.fill((95, 95, 95, 0), special_flags=pygame.BLEND_RGBA_ADD)
                     self.surfaces[f"{name}_hurt"] = flash
 
-        # Projectile sprites
-        for kind in ("ornament", "homing", "gift"):
+        # Projectile & Bonus sprites
+        for kind in ("ornament", "homing", "gift", "bonus_gift"):
             cfg = self.manifest.get("projectiles", {}).get(kind)
             if cfg:
                 surf = self._load_image(cfg["src"], alpha=True)

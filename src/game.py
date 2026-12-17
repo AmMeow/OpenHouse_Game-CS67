@@ -89,10 +89,16 @@ class DoodleBladeGame:
         self.last_laser_tick = -10.0
         self.battle_time = 0.0
 
-        # Arcade Scoring & Name Entry state
+        # Arcade Scoring, Difficulty & Name Entry state
+        self.difficulty = "NORMAL"  # "NORMAL" or "HARDCORE" (x1.5 score!)
         self.total_damage_dealt = 0
+        self.bonus_score = 0
+        self.graze_count = 0
         self.combo_count = 0
         self.max_combo = 0
+        self.bonus_gifts = []
+        self.next_gift_time = 7.5
+        self.hitstop_timer = 0.0
         self.final_score_info = None
         self.player_name_input = ""
         self.score_submitted = False
@@ -143,6 +149,11 @@ class DoodleBladeGame:
         self.combo_count = 0
         self.max_combo = 0
         self.total_damage_dealt = 0
+        self.bonus_score = 0
+        self.graze_count = 0
+        self.bonus_gifts.clear()
+        self.next_gift_time = self.elapsed_time + 7.5
+        self.hitstop_timer = 0.0
         self.battle_time = 0.0
         self.final_score_info = None
         self.player_name_input = ""
@@ -189,6 +200,8 @@ class DoodleBladeGame:
             player_max_hp=self.player_max_hp,
             victory=victory,
             stage_reached=self.boss.form,
+            bonus_score=self.bonus_score,
+            difficulty=self.difficulty,
         )
         self.player_name_input = ""
         self.score_submitted = False
@@ -215,9 +228,13 @@ class DoodleBladeGame:
         self.last_submitted_entry = entry
         self.sound.play("crit")
 
+    def toggle_difficulty(self):
+        self.difficulty = "HARDCORE" if self.difficulty == "NORMAL" else "NORMAL"
+
     def get_live_score(self) -> int:
         stage_bonus = 500 if self.boss.form >= 2 else 0
-        return self.total_damage_dealt + self.max_combo * 120 + stage_bonus
+        raw = self.total_damage_dealt + self.max_combo * 120 + stage_bonus + self.bonus_score
+        return int(round(raw * (1.5 if self.difficulty == "HARDCORE" else 1.0)))
 
     def handle_key(self, key: int) -> bool:
         """Process keyboard input. Returns False if user requested quit."""
@@ -243,6 +260,9 @@ class DoodleBladeGame:
                 self.reset_run()
             elif self.state == STATE_FORGE:
                 self.activate_weapon_and_stats()
+        elif key in (ord("d"), ord("D"), 9):  # D or TAB toggles difficulty on TITLE
+            if self.state == STATE_TITLE:
+                self.toggle_difficulty()
         elif key in (ord("c"), ord("C")):
             if self.state == STATE_FORGE:
                 self.reset_forge()
@@ -606,9 +626,12 @@ class DoodleBladeGame:
         self.max_combo = max(self.max_combo, self.combo_count)
         self.last_hit_time = now
 
-        self.sound.play("crit" if is_crit else "slash")
         if is_crit:
+            self.sound.play("crit")
             self.trigger_shake(0.08, 3)
+            self.hitstop_timer = max(self.hitstop_timer, 0.04)
+        else:
+            self.sound.play_slash(self.combo_count)
 
         for _ in range(12):
             self.particles.append(
@@ -651,6 +674,7 @@ class DoodleBladeGame:
             self.floating_texts.append(FloatingText(f"PIERCE -{dmg}", self.boss.cx - 85, max(170, self.boss.cy - 20), color=RGB_YELLOW, font_size=24))
         elif hit_result == "SHIELD_BROKEN":
             self.sound.play("shield")
+            self.hitstop_timer = max(self.hitstop_timer, 0.05)
             self.floating_texts.append(FloatingText("BARRIER BROKEN!", self.boss.cx, max(175, self.boss.cy - 20), color=RGB_CYAN, font_size=26))
         elif hit_result == "SHIELD_HIT":
             self.sound.play("shield")

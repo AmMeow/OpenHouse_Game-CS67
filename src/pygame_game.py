@@ -36,6 +36,8 @@ from src.config import (
 )
 from src.assets import AssetManager
 from src.audio import MusicManager
+from src.entities.boss import BonusGift
+from src.entities.effects import Particle, FloatingText
 from src.game import DoodleBladeGame
 from src.leaderboard import DEFAULT_SCORES_PATH
 from src.tracking.base import TrackingFrame
@@ -86,11 +88,14 @@ class PygameDoodleBlade:
         self.assets = AssetManager()
         self.assets.load()
 
+        self.headless = headless
+        self.fullscreen = False
         self.game = DoodleBladeGame(sound_enabled=sound_enabled, leaderboard_path=leaderboard_path)
         self.music = MusicManager(enabled=(sound_enabled and not headless))
         self.music.play_track("bgm_menu")
         # bg_mode: 0 = Clear Camera Only (Default, crisp like original), 1 = Camera + Soft Winter Scene, 2 = Winter Scene Only
         self.bg_mode = 0
+        self._last_ui_click = -10.0
         self._cached_weapon_ref = None
         self._weapon_surface = None
         bg = self.assets.get("bg")
@@ -126,6 +131,16 @@ class PygameDoodleBlade:
         elif event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
                 return False
+            # Toggle Fullscreen with [F] (outside name entry)
+            if event.key == pygame.K_f and not self.headless and not (
+                self.game.state in (STATE_VICTORY, STATE_GAMEOVER) and not self.game.score_submitted
+            ):
+                self.fullscreen = not self.fullscreen
+                flags = (pygame.FULLSCREEN | pygame.SCALED) if self.fullscreen else 0
+                self.screen = pygame.display.set_mode((CANVAS_WIDTH, CANVAS_HEIGHT), flags)
+                return True
+            if event.key == pygame.K_TAB:
+                return self.game.handle_key(9)
             # Toggle BGM mute with [M] (outside name entry)
             if event.key == pygame.K_m and not (
                 self.game.state in (STATE_VICTORY, STATE_GAMEOVER) and not self.game.score_submitted
@@ -162,16 +177,24 @@ class PygameDoodleBlade:
         index_pos, is_pinching, hand_angle = g._resolve_input(tracking)
 
         # --- State Logic Updates ---
-        if g.state == STATE_FORGE:
+        if g.state == STATE_TITLE:
+            self._update_title_buttons(index_pos, is_pinching, now)
+        elif g.state == STATE_FORGE:
             self._update_forge(index_pos, is_pinching)
         elif g.state == STATE_AWAKEN:
             if g.state_elapsed >= 2.6:
                 g.state = STATE_BATTLE
                 g.state_elapsed = 0.0
                 g.last_boss_attack_time = now
+                g.next_gift_time = now + 6.5
         elif g.state == STATE_BATTLE:
-            g.battle_time += dt
-            self._update_battle(index_pos, hand_angle, dt, now)
+            if g.hitstop_timer > 0:
+                g.hitstop_timer = max(0.0, g.hitstop_timer - dt)
+            else:
+                g.battle_time += dt
+                self._update_battle(index_pos, hand_angle, dt, now)
+        elif g.state in (STATE_VICTORY, STATE_GAMEOVER):
+            self._update_end_buttons(index_pos, is_pinching, now)
 
         # Particles & FloatingText updates
         g.particles = [p for p in g.particles if p.update(dt)]
@@ -215,8 +238,11 @@ class PygameDoodleBlade:
             sz = max(2, min(3, flake.radius))
             pygame.draw.rect(surf, (250, 248, 240), (int(flake.x), int(flake.y), sz, sz))
 
+        # 8-Bit Blinking Christmas String Lights across top edge
+        self._render_christmas_lights(surf, now)
+
         if g.state == STATE_TITLE:
-            self._render_title(surf)
+            self._render_title(surf, index_pos)
         elif g.state == STATE_FORGE:
             self._render_forge(surf, index_pos, is_pinching)
         elif g.state == STATE_AWAKEN:
@@ -252,6 +278,40 @@ class PygameDoodleBlade:
         return self.screen
 
     # -------------------- LOGIC HELPERS --------------------
+    def _can_ui_click(self, now: float) -> bool:
+        if now - self._last_ui_click >= 0.35:
+            self._last_ui_click = now
+            return True
+        return False
+
+    def _update_title_buttons(self, index_pos, is_pinching, now):
+        g = self.game
+        if not (g.hand_detected and index_pos and (is_pinching or g.mouse_down)):
+            return
+        cx = 48 + 350
+        px, py = index_pos
+        # Difficulty toggle button rect: (cx - 160, 466, 320, 42)
+        if cx - 160 <= px <= cx + 160 and 466 <= py <= 508:
+            if self._can_ui_click(now):
+                g.toggle_difficulty()
+                g.sound.play("shield")
+        # Start button rect: (cx - 180, 524, 360, 54)
+        elif cx - 180 <= px <= cx + 180 and 524 <= py <= 578:
+            if self._can_ui_click(now):
+                g.reset_run()
+
+    def _update_end_buttons(self, index_pos, is_pinching, now):
+        g = self.game
+        if not g.score_submitted:
+            return
+        if not (g.hand_detected and index_pos and (is_pinching or g.mouse_down)):
+            return
+        cx = 48 + 336
+        px, py = index_pos
+        if cx - 180 <= px <= cx + 180 and 524 <= py <= 578:
+            if self._can_ui_click(now):
+                g.reset_run()
+
     def _update_forge(self, index_pos, is_pinching):
         g = self.game
         elem_keys = list(ELEMENTS.keys())
@@ -269,20 +329,30 @@ class PygameDoodleBlade:
                     g.player_hp = g.player_max_hp
 
         gx, gy, guide_w, guide_h = start_x, 86, total_btn_w, 502
-        finish_w, finish_h = 220, 50
+        finish_w, finish_h = 224, 52
         finish_x = gx + guide_w - finish_w - 18
         finish_y = gy + guide_h - finish_h - 18
+        clear_w, clear_h = 148, 52
+        clear_x = finish_x - clear_w - 12
+        clear_y = finish_y
+
         is_hover_finish = bool(
             g.hand_detected
             and index_pos
             and finish_x <= index_pos[0] <= finish_x + finish_w
             and finish_y <= index_pos[1] <= finish_y + finish_h
         )
+        is_hover_clear = bool(
+            g.hand_detected
+            and index_pos
+            and clear_x <= index_pos[0] <= clear_x + clear_w
+            and clear_y <= index_pos[1] <= clear_y + clear_h
+        )
 
         elem_bgr = ELEMENTS[g.current_element]["color_bgr"]
         if g.hand_detected and index_pos:
             in_canvas = gx + 6 <= index_pos[0] <= gx + guide_w - 6 and gy + 6 <= index_pos[1] <= gy + guide_h - 6
-            if is_pinching and in_canvas and not is_hover_finish:
+            if is_pinching and in_canvas and not is_hover_finish and not is_hover_clear:
                 if g.prev_finger_pos is not None:
                     cv2.line(g.draw_canvas, g.prev_finger_pos, index_pos, elem_bgr, 14)
                     cv2.circle(g.draw_canvas, index_pos, 7, elem_bgr, -1)
@@ -292,7 +362,9 @@ class PygameDoodleBlade:
         else:
             g.prev_finger_pos = None
 
-        if is_hover_finish and (is_pinching or g.mouse_down):
+        if is_hover_clear and (is_pinching or g.mouse_down):
+            g.reset_forge()
+        elif is_hover_finish and (is_pinching or g.mouse_down):
             g.activate_weapon_and_stats()
 
     def _update_battle(self, index_pos, hand_angle, dt, now):
@@ -301,11 +373,21 @@ class PygameDoodleBlade:
         if g.hand_detected and index_pos:
             aim_x, aim_y = index_pos
 
+        is_hc = g.difficulty == "HARDCORE"
         slow_mod = 0.50 if (g.custom_weapon.element_key == "ICE" and (now - g.last_hit_time) < 2.0) else 1.0
-        boss_event = g.boss.update(dt=dt, slow_factor=slow_mod, player_pos=(aim_x, aim_y))
+        speed_scale = slow_mod * (1.18 if is_hc else 1.0)
+        boss_event = g.boss.update(dt=dt, slow_factor=speed_scale, player_pos=(aim_x, aim_y))
         if boss_event == "LASER_FIRED":
             g.sound.play("laser")
             g.trigger_shake(0.12, 3)
+
+        # Spawn & update floating Bonus Green Gifts!
+        if now >= g.next_gift_time and len(g.bonus_gifts) < 1:
+            g.bonus_gifts.append(BonusGift())
+            g.next_gift_time = now + random.uniform(8.5, 11.5)
+        for gift in g.bonus_gifts:
+            gift.update(dt)
+        g.bonus_gifts = [gf for gf in g.bonus_gifts if gf.alive]
 
         if g.custom_weapon.element_key == "FIRE" and g.boss_burn_timer > 0:
             g.boss_burn_timer = max(0.0, g.boss_burn_timer - dt)
@@ -313,7 +395,6 @@ class PygameDoodleBlade:
                 g.last_burn_tick = now
                 g.boss.take_damage(25)
                 g.total_damage_dealt += 25
-                from src.entities.effects import FloatingText
                 g.floating_texts.append(FloatingText("BURN -25", g.boss.cx + random.randint(-45, 45), max(175, g.boss.cy), color=RGB_ORANGE, font_size=20))
 
         if g.custom_weapon.element_key == "TOXIC" and g.boss_poison_stacks > 0 and now - g.last_poison_tick >= 0.50:
@@ -321,14 +402,13 @@ class PygameDoodleBlade:
             p_dmg = g.boss_poison_stacks * 3
             g.boss.take_damage(p_dmg)
             g.total_damage_dealt += p_dmg
-            from src.entities.effects import FloatingText
             g.floating_texts.append(FloatingText(f"POISON -{p_dmg}", g.boss.cx + random.randint(-35, 35), max(180, g.boss.cy + 30), color=RGB_GREEN, font_size=20))
 
         if g.custom_weapon.element_key == "ICE" and not g.ice_shield_ready and now - g.last_player_hurt_time >= 3.8:
             g.ice_shield_ready = True
             g.sound.play("shield")
 
-        attack_interval = 1.35 if g.boss.form == 2 else 1.70
+        attack_interval = (1.35 if g.boss.form == 2 else 1.70) * (0.78 if is_hc else 1.0)
         if now - g.last_boss_attack_time >= attack_interval:
             atk_roll = random.random()
             if g.boss.form == 1:
@@ -363,17 +443,46 @@ class PygameDoodleBlade:
             if boss_dist < weapon_reach and speed > 420.0 and (now - g.last_hit_time) >= 0.16:
                 g._apply_player_slash(hand_center, g.custom_weapon.element_data["color_bgr"], now)
 
+            # Slash Bonus Green Gift (+15 HP + 500 Score + +1 Combo!)
+            for gift in g.bonus_gifts:
+                if gift.alive and math.hypot(hand_center[0] - gift.x, hand_center[1] - gift.y) < (gift.radius + 46) and speed > 280.0:
+                    gift.alive = False
+                    heal_amt = 15
+                    g.player_hp = min(g.player_max_hp, g.player_hp + heal_amt)
+                    g.bonus_score += 500
+                    g.combo_count += 1
+                    g.max_combo = max(g.max_combo, g.combo_count)
+                    g.sound.play("bonus")
+                    g.floating_texts.append(FloatingText("BONUS +500  +15 HP!", gift.x, gift.y - 20, color=RGB_GREEN, font_size=22))
+                    for _ in range(14):
+                        g.particles.append(Particle(gift.x, gift.y, random.uniform(-220, 220), random.uniform(-220, 220), (80, 240, 90), radius=5, life=0.5))
+
+            dmg_mult = 1.25 if is_hc else 1.0
             for proj in g.boss.projectiles:
-                if proj.alive and math.hypot(hand_center[0] - proj.x, hand_center[1] - proj.y) < (proj.radius + 8):
+                if not proj.alive:
+                    continue
+                p_dist = math.hypot(hand_center[0] - proj.x, hand_center[1] - proj.y)
+                if p_dist < (proj.radius + 8):
                     proj.alive = False
-                    p_dmg = 14 if proj.is_homing else (16 if proj.is_meteor else 10)
+                    base_d = 14 if proj.is_homing else (16 if proj.is_meteor else 10)
+                    p_dmg = int(round(base_d * dmg_mult))
                     g._apply_player_damage(p_dmg, hand_center, now, label=f"-{p_dmg} HP")
+                elif not proj.grazed and p_dist < (proj.radius + 36):
+                    # Bullet-Hell GRAZE Near-Miss Bonus!
+                    proj.grazed = True
+                    g.bonus_score += 50
+                    g.graze_count += 1
+                    g.sound.play("graze")
+                    g.floating_texts.append(FloatingText("GRAZE +50", hand_center[0], hand_center[1] - 34, color=RGB_CYAN, font_size=18, duration=0.55))
+                    for _ in range(5):
+                        g.particles.append(Particle(hand_center[0], hand_center[1], random.uniform(-160, 160), random.uniform(-160, 160), (245, 215, 0), radius=4, life=0.3))
 
             if g.boss.laser_state == "FIRING":
                 for lx in g.boss.laser_targets:
                     if abs(hand_center[0] - lx) < (g.boss.laser_beam_w // 2) and now - g.last_laser_tick >= 0.35:
                         g.last_laser_tick = now
-                        g._apply_player_damage(16, hand_center, now, label="LASER -16")
+                        l_dmg = int(round(16 * dmg_mult))
+                        g._apply_player_damage(l_dmg, hand_center, now, label=f"LASER -{l_dmg}")
         else:
             g.slash_trail.clear()
 
@@ -384,7 +493,6 @@ class PygameDoodleBlade:
                 g.player_hp = min(g.player_max_hp, g.player_hp + heal)
                 g.sound.play("fanfare")
                 g.trigger_shake(0.18, 5)
-                from src.entities.effects import FloatingText
                 g.floating_texts.append(FloatingText("STAGE 2! KRAMPUS SANTA", CANVAS_WIDTH // 2, 290, color=RGB_GOLD, font_size=28, duration=2.0))
                 g.floating_texts.append(FloatingText(f"+{heal} HP", 180, CANVAS_HEIGHT - 105, color=RGB_GREEN, font_size=22, duration=1.5))
             else:
@@ -393,34 +501,59 @@ class PygameDoodleBlade:
             g._enter_end_screen(victory=False)
 
     # -------------------- RENDERERS --------------------
-    def _render_title(self, surf):
+    def _render_christmas_lights(self, surf, now: float):
+        """8-Bit blinking holiday string lights across the very top edge."""
+        pygame.draw.rect(surf, (30, 42, 34), (0, 2, CANVAS_WIDTH, 3))
+        bulb_colors = [(239, 68, 68), (255, 209, 102), (74, 222, 128), (92, 225, 230)]
+        phase = int(now * 2.5) % 2
+        for idx, bx in enumerate(range(20, CANVAS_WIDTH, 44)):
+            lit = (idx + phase) % 2 == 0
+            base_c = bulb_colors[idx % len(bulb_colors)]
+            col = base_c if lit else (base_c[0] // 3, base_c[1] // 3, base_c[2] // 3)
+            pygame.draw.rect(surf, col, (bx, 5, 8, 8))
+            if lit:
+                pygame.draw.rect(surf, RGB_WHITE, (bx + 2, 7, 2, 2))
+
+    def _render_title(self, surf, index_pos=None):
+        g = self.game
         draw_arcade_panel(surf, (48, 76, 700, 568), border_col=(230, 57, 70), corner_col=RGB_GOLD)
         draw_arcade_panel(surf, (770, 76, 462, 568), border_col=RGB_GOLD, corner_col=(230, 57, 70))
 
         cx = 48 + 350
-        draw_text(surf, "OPEN HOUSE CS67  •  PIXEL ARCADE", (cx, 122), size=16, color=RGB_GOLD, align="center")
-        draw_text(surf, "DOODLE BLADE", (cx, 174), size=48, color=RGB_GOLD, align="center")
-        draw_text(surf, "CHRISTMAS BOSS BATTLE", (cx, 224), size=24, color=RGB_CYAN, align="center")
+        draw_text(surf, "OPEN HOUSE CS67  •  8-BIT ARCADE", (cx, 118), size=16, color=RGB_GOLD, align="center")
+        draw_text(surf, "DOODLE BLADE", (cx, 166), size=48, color=RGB_GOLD, align="center")
+        draw_text(surf, "CHRISTMAS BOSS BATTLE", (cx, 214), size=24, color=RGB_CYAN, align="center")
 
-        # Preview Dark Santa Pixel Art right on the title card!
         santa_preview = self.assets.get("santa1")
         if santa_preview is not None:
-            mini = pygame.transform.scale(santa_preview, (124, 124))
-            surf.blit(mini, mini.get_rect(center=(cx, 310)))
+            bounce = int(math.sin(g.elapsed_time * 5.0) * 4)
+            mini = pygame.transform.scale(santa_preview, (112, 112))
+            surf.blit(mini, mini.get_rect(center=(cx, 294 + bounce)))
 
         tips = [
-            "1. วาดอาวุธคู่กายกลางอากาศ + เลือกพลัง 4 ธาตุ",
-            "2. สะบัดมือฟันซานต้า 2 ร่าง สะสม COMBO คะแนนพุ่ง",
-            "3. ขยับมือหลบลูกบอลระเบิด กล่องของขวัญ และลำแสงดาวเหนือ",
+            "1. วาดอาวุธกลางอากาศ + ฟันกล่องเขียวโบนัสฮีล +15 HP",
+            "2. หลบเฉียดกระสุนได้ GRAZE +50 • สะสม COMBO คะแนนพุ่ง",
+            "3. แตะปุ่มด้วยมือ/เมาส์ หรือกดคีย์บอร์ดเล่นได้ทันที",
         ]
         for i, line in enumerate(tips):
-            draw_text(surf, line, (96, 392 + i * 38), size=19, color=RGB_WHITE)
+            draw_text(surf, line, (92, 362 + i * 33), size=18, color=RGB_WHITE)
+
+        # Difficulty Toggle Button (NORMAL vs HARDCORE x1.5)
+        is_hc = g.difficulty == "HARDCORE"
+        d_label = "MODE: HARDCORE (SCORE x1.5) [TAB]" if is_hc else "MODE: NORMAL  [TAB]"
+        d_bg = (185, 28, 28) if is_hc else (30, 58, 138)
+        draw_pixel_button(surf, (cx - 160, 466, 320, 42), d_label, bg_col=d_bg, border_col=RGB_GOLD if is_hc else RGB_CYAN, font_size=16)
 
         # 8-Bit Beveled Start CTA Button
         draw_pixel_button(surf, (cx - 180, 524, 360, 54), "PRESS [SPACE] TO START!", bg_col=(22, 163, 74), border_col=RGB_GOLD, font_size=22)
-        draw_text(surf, "[V] สลับพื้นหลังกล้อง  •  [M] เปิด/ปิดเพลง 8-bit BGM", (cx, 608), size=15, color=RGB_GRAY, align="center")
+        draw_text(surf, "[V] สลับกล้อง  •  [M] เพลง  •  [F] เต็มจอ Fullscreen", (cx, 608), size=15, color=RGB_GRAY, align="center")
 
-        draw_leaderboard_panel(surf, (770, 76, 462, 568), self.game.leaderboard.get_top(5))
+        draw_leaderboard_panel(surf, (770, 76, 462, 568), g.leaderboard.get_top(5))
+
+        if g.hand_detected and index_pos:
+            px, py = int(index_pos[0]), int(index_pos[1])
+            pygame.draw.rect(surf, RGB_GOLD, (px - 10, py - 10, 20, 20), width=3)
+            pygame.draw.rect(surf, RGB_WHITE, (px - 3, py - 3, 6, 6))
 
     def _render_forge(self, surf, index_pos, is_pinching):
         g = self.game
@@ -451,11 +584,15 @@ class PygameDoodleBlade:
         draw_surf.set_colorkey((0, 0, 0))
         surf.blit(draw_surf, (0, 0))
 
-        # 8-Bit Finish button
+        # 8-Bit Clear & Finish touch buttons
         fw, fh = 224, 52
         fx, fy = gx + gw - fw - 18, gy + gh - fh - 18
-        hover = bool(g.hand_detected and index_pos and fx <= index_pos[0] <= fx + fw and fy <= index_pos[1] <= fy + fh)
-        draw_pixel_button(surf, (fx, fy, fw, fh), "เสกอาวุธ [FINISH]", bg_col=(34, 197, 94) if hover else (22, 130, 62), border_col=RGB_GOLD, font_size=18)
+        cw, ch = 148, 52
+        cx_btn, cy_btn = fx - cw - 12, fy
+        hover_c = bool(g.hand_detected and index_pos and cx_btn <= index_pos[0] <= cx_btn + cw and cy_btn <= index_pos[1] <= cy_btn + ch)
+        hover_f = bool(g.hand_detected and index_pos and fx <= index_pos[0] <= fx + fw and fy <= index_pos[1] <= fy + fh)
+        draw_pixel_button(surf, (cx_btn, cy_btn, cw, ch), "ล้าง [CLEAR]", bg_col=(185, 28, 28) if hover_c else (120, 28, 38), border_col=RGB_WHITE, font_size=17)
+        draw_pixel_button(surf, (fx, fy, fw, fh), "เสกอาวุธ [FINISH]", bg_col=(34, 197, 94) if hover_f else (22, 130, 62), border_col=RGB_GOLD, font_size=18)
 
         # Bottom banner
         cur = ELEMENTS[g.current_element]
@@ -531,15 +668,32 @@ class PygameDoodleBlade:
                     sy = CANVAS_HEIGHT - random.randint(12, 34)
                     pygame.draw.rect(surf, RGB_WHITE if sp % 2 == 0 else RGB_CYAN, (sx, sy, 8, 8))
 
-        # Pixel Art Santa Boss Sprite (True 8-bit!)
+        # Pixel Art Santa Boss Sprite with subtle rhythmic 8-bit bounce!
         key = "santa1" if b.form == 1 else "santa2"
         if b.hurt_timer > 0:
             key += "_hurt"
         boss_surf = self.assets.get(key)
         if boss_surf is not None:
-            surf.blit(boss_surf, boss_surf.get_rect(center=(int(b.cx), int(b.cy))))
+            bw_orig, bh_orig = boss_surf.get_size()
+            sq = 1.0 + math.sin(now * 6.5) * 0.035
+            anim_surf = pygame.transform.scale(boss_surf, (int(bw_orig * sq), int(bh_orig / sq)))
+            surf.blit(anim_surf, anim_surf.get_rect(center=(int(b.cx), int(b.cy))))
         else:
             pygame.draw.rect(surf, (220, 38, 38), (int(b.cx) - 70, int(b.cy) - 70, 140, 140))
+
+        # Floating Bonus Green Gifts (+15 HP + 500 Score!)
+        bonus_spr = self.assets.get("bonus_gift")
+        for gift in g.bonus_gifts:
+            if not gift.alive:
+                continue
+            gx_i, gy_i = int(gift.x), int(gift.y)
+            # Pulsing gold/green pixel aura so player immediately notices it's a bonus!
+            glow_r = 26 + int(math.sin(now * 10.0) * 3)
+            pygame.draw.rect(surf, RGB_GREEN, (gx_i - glow_r, gy_i - glow_r, glow_r * 2, glow_r * 2), width=2)
+            if bonus_spr is not None:
+                surf.blit(bonus_spr, bonus_spr.get_rect(center=(gx_i, gy_i)))
+            else:
+                pygame.draw.rect(surf, RGB_GREEN, (gx_i - 16, gy_i - 16, 32, 32))
 
         # --- 8-Bit Octagon Frost Barrier ---
         if b.shield_active:
@@ -635,9 +789,12 @@ class PygameDoodleBlade:
             draw_text(surf, msg, (CANVAS_WIDTH // 2, wy), size=22, color=RGB_RED, align="center")
 
         # --- Top-Right Arcade Score & Time ---
-        draw_arcade_panel(surf, (CANVAS_WIDTH - 228, 18, 206, 68), bg_rgba=(18, 22, 38, 224), border_col=RGB_GOLD, corner_col=RGB_GOLD, corner_len=10)
+        hud_h = 84 if g.difficulty == "HARDCORE" else 68
+        draw_arcade_panel(surf, (CANVAS_WIDTH - 228, 18, 206, hud_h), bg_rgba=(14, 16, 30, 224), border_col=RGB_GOLD, corner_col=RGB_GOLD, corner_len=10)
         draw_text(surf, f"SCORE  {g.get_live_score():,}", (CANVAS_WIDTH - 38, 38), size=19, color=RGB_GOLD, align="midright")
         draw_text(surf, f"TIME   {format_mmss(g.battle_time)}", (CANVAS_WIDTH - 38, 66), size=17, color=RGB_WHITE, align="midright")
+        if g.difficulty == "HARDCORE":
+            draw_text(surf, "HARDCORE x1.5", (CANVAS_WIDTH - 38, 88), size=13, color=RGB_RED, align="midright")
 
         # --- Bottom-Left Player HP & Combo ---
         draw_arcade_panel(surf, (24, CANVAS_HEIGHT - 88, 312, 66), bg_rgba=(18, 22, 38, 224), border_col=RGB_GOLD, corner_col=RGB_GOLD, corner_len=12)

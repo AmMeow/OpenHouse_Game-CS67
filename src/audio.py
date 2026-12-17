@@ -101,6 +101,35 @@ class SoundManager:
         s = np.sin(2 * np.pi * freqs * t) * np.exp(-np.mod(t, 0.12) * 10)
         self._cache["fanfare"] = (0.20 * s).astype(np.float32)
 
+        # Graze (crisp high-tech tick)
+        t = np.linspace(0, 0.05, int(sr * 0.05), endpoint=False)
+        s = np.sin(2 * np.pi * 1760 * t) * np.exp(-t * 45)
+        self._cache["graze"] = (0.14 * s).astype(np.float32)
+
+        # Bonus Green Gift collect (bright 2-note 8-bit coin/heal chime)
+        t = np.linspace(0, 0.22, int(sr * 0.22), endpoint=False)
+        freqs = np.where(t < 0.09, 987.77, 1318.51)
+        s = np.where((t * freqs) % 1.0 < 0.25, 1.0, -1.0) * np.exp(-np.mod(t, 0.09) * 12)
+        self._cache["bonus"] = (0.16 * s).astype(np.float32)
+
+        # Pre-generate 12 combo-ascending slash pitches (Japanese arcade feel!)
+        self._slash_combos = []
+        for idx in range(12):
+            base_f = 420.0 * (2.0 ** (idx / 12.0))
+            t = np.linspace(0, 0.09, int(sr * 0.09), endpoint=False)
+            noise = np.random.uniform(-1, 1, t.shape) * np.exp(-t * 32)
+            tone = np.sin(2 * np.pi * (base_f - base_f * 0.35 * t / 0.09) * t) * np.exp(-t * 20)
+            self._slash_combos.append((0.18 * (0.45 * noise + 0.55 * tone)).astype(np.float32))
+
+    def play_slash(self, combo: int = 1):
+        if not self.enabled or not hasattr(self, "_slash_combos"):
+            return
+        idx = max(0, min(len(self._slash_combos) - 1, combo - 1))
+        try:
+            sd.play(self._slash_combos[idx], self.sample_rate, blocking=False)
+        except Exception:
+            pass
+
     def play(self, name: str):
         if not self.enabled:
             return

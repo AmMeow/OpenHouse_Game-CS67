@@ -74,3 +74,19 @@ def test_game_name_entry_and_submit():
         # After submitting, SPACE starts a new run
         game.handle_key(ord(" "))
         assert game.state == STATE_FORGE
+
+
+def test_hardcore_multiplier_and_bonus_score():
+    normal = calculate_arcade_score(
+        total_damage=4000, max_combo=10, clear_time_sec=90.0,
+        player_hp=100, player_max_hp=100, victory=True, stage_reached=2,
+        bonus_score=600, difficulty="NORMAL",
+    )
+    hardcore = calculate_arcade_score(
+        total_damage=4000, max_combo=10, clear_time_sec=90.0,
+        player_hp=100, player_max_hp=100, victory=True, stage_reached=2,
+        bonus_score=600, difficulty="HARDCORE",
+    )
+    assert hardcore["difficulty_mult"] == 1.5
+    assert hardcore["total"] == int(round(normal["total"] * 1.5))
+    assert normal["bonus_pts"] == 600

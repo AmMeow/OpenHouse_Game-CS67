@@ -41,6 +41,7 @@ class BossProjectile:
         self.is_homing = is_homing
         self.is_meteor = is_meteor
         self.alive = True
+        self.grazed = False
         self.lifetime = 3.2 if is_homing else 6.0
         self.age = 0.0
 
@@ -106,6 +107,27 @@ class BossProjectile:
             cv2.circle(img, (ix, iy), self.radius, self.color, -1)
             cv2.circle(img, (ix - 4, iy - 4), max(2, self.radius // 3), (255, 255, 255), -1)
             cv2.rectangle(img, (ix - 5, iy - self.radius - 5), (ix + 5, iy - self.radius + 2), (40, 210, 255), -1)
+
+
+class BonusGift:
+    """Floating green bonus Christmas gift: slash to heal +15 HP & earn +500 score!"""
+
+    def __init__(self):
+        from_left = random.random() < 0.5
+        self.x = -30.0 if from_left else float(CANVAS_WIDTH + 30)
+        self.base_y = random.uniform(330.0, 455.0)
+        self.y = self.base_y
+        self.vx = random.uniform(135.0, 185.0) * (1.0 if from_left else -1.0)
+        self.phase = random.uniform(0.0, math.tau)
+        self.radius = 28
+        self.alive = True
+
+    def update(self, dt: float):
+        self.phase += dt * 3.4
+        self.x += self.vx * dt
+        self.y = self.base_y + math.sin(self.phase) * 28.0
+        if self.x < -70 or self.x > CANVAS_WIDTH + 70:
+            self.alive = False
 
 
 class SantaBoss:
