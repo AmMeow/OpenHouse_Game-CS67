@@ -213,10 +213,20 @@ def draw_rank_badge_text(surface, text, rank_str, pos, size=22, align="center", 
     return draw_text(surface, text, pos, size=size, color=RANK_COLORS.get(rank_str, RGB_GRAY), align=align)
 
 
-def draw_leaderboard_panel(surface, rect_tuple, entries, highlight_entry=None, highlight_pos=None, elapsed=0.0):
+def draw_leaderboard_panel(
+    surface,
+    rect_tuple,
+    entries,
+    highlight_entry=None,
+    highlight_pos=None,
+    elapsed=0.0,
+    scroll_offset: int = 0,
+    scrollable: bool = False,
+):
     x, y, w, h = rect_tuple
     cx = x + w // 2
-    draw_text(surface, "TOP 5 HIGH SCORES", (cx, y + 32), size=24, color=RGB_GOLD, align="center")
+    title_txt = "HIGH SCORES" if scrollable else "TOP 5 HIGH SCORES"
+    draw_text(surface, title_txt, (cx, y + 32), size=24, color=RGB_GOLD, align="center")
     draw_text(surface, "สถิติคะแนนสูงสุดประจำบูธ", (cx, y + 60), size=15, color=RGB_CYAN, align="center")
 
     if not entries:
@@ -229,9 +239,12 @@ def draw_leaderboard_panel(surface, rect_tuple, entries, highlight_entry=None, h
     draw_text(surface, "PLAYER", (x + 122, hy), size=13, color=RGB_GRAY)
     draw_text(surface, "SCORE", (x + w - 26, hy), size=13, color=RGB_GRAY, align="topright")
 
-    show_extra = bool(highlight_entry is not None and highlight_pos is not None and highlight_pos > 5)
-    row_h = 56 if show_extra else 62
-    row_step = 64 if show_extra else 74
+    total_n = len(entries)
+    max_off = max(0, total_n - 5)
+    off = max(0, min(scroll_offset, max_off)) if scrollable else 0
+    show_extra = bool(not scrollable and highlight_entry is not None and highlight_pos is not None and highlight_pos > 5)
+    row_h = 56 if (show_extra or (scrollable and total_n > 5)) else 62
+    row_step = 64 if (show_extra or (scrollable and total_n > 5)) else 74
 
     def render_row(ry, pos_num, entry, is_me):
         row_bg = (18, 86, 42, 210) if is_me else (10, 12, 24, 215)
@@ -270,13 +283,20 @@ def draw_leaderboard_panel(surface, rect_tuple, entries, highlight_entry=None, h
         draw_text(surface, sub, (cur_x, ry + row_h - 14), size=12, color=RGB_GRAY, align="midleft")
         draw_text(surface, f"{int(entry.get('score', 0)):,}", (x + w - 30, mid_y), size=18, color=row_col, align="midright")
 
-    for idx, entry in enumerate(entries[:5]):
+    visible = entries[off : off + 5]
+    for idx, entry in enumerate(visible):
         ry = y + 112 + idx * row_step
+        pos_num = off + idx + 1
         is_me = highlight_entry is not None and entry is highlight_entry
-        render_row(ry, idx + 1, entry, is_me)
+        render_row(ry, pos_num, entry, is_me)
 
-    # If player did NOT make Top 5, show their own rank & score below a divider!
-    if show_extra:
+    if scrollable and total_n > 5:
+        ctrl_y = y + h - 62
+        # Up & Down 8-bit scroll buttons
+        draw_pixel_button(surface, (x + 24, ctrl_y, 92, 36), "▲ ขึ้น", bg_col=(45, 55, 85) if off > 0 else (24, 28, 42), border_col=RGB_GOLD if off > 0 else RGB_GRAY, font_size=15)
+        draw_pixel_button(surface, (x + w - 116, ctrl_y, 92, 36), "▼ ลง", bg_col=(45, 55, 85) if off < max_off else (24, 28, 42), border_col=RGB_GOLD if off < max_off else RGB_GRAY, font_size=15)
+        draw_text(surface, f"อันดับ {off + 1}-{min(total_n, off + 5)} / {total_n}", (cx, ctrl_y + 18), size=15, color=RGB_CYAN, align="center")
+    elif show_extra:
         div_y = y + 112 + 5 * row_step + 4
         draw_text(surface, "• • •  อันดับของคุณ (YOUR RANK)  • • •", (cx, div_y + 6), size=13, color=RGB_GREEN, align="center")
         render_row(div_y + 22, highlight_pos, highlight_entry, True)

@@ -45,6 +45,7 @@ def run_qa():
     g.leaderboard.add_entry("FIRE_BLADE", 16600, "A", "FIRE", 2, 85.0)
     g.leaderboard.add_entry("TOXIC_ELF", 11200, "B", "TOXIC", 2, 102.0)
     g.leaderboard.add_entry("SNOW_HERO", 7400, "C", "ICE", 2, 128.0)
+    g.leaderboard.add_entry("ELF_ROOKIE", 3200, "D", "FIRE", 1, 95.0)
 
     dt = 1.0 / 30.0
     telemetry = {"renderer": "pygame-ce", "states_visited": [], "screenshots": [], "errors": []}

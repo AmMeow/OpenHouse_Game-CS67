@@ -115,6 +115,8 @@ class PygameDoodleBlade:
         self._weapon_surface = None
         self._snap_requested = False
         self._victory_photo_surface = None
+        self.confirm_clear_open = False
+        self.lb_scroll_offset = 0
         bg = self.assets.get("bg")
         if bg is not None:
             self._soft_bg = bg.copy()
@@ -150,7 +152,30 @@ class PygameDoodleBlade:
             self.game.mouse_down = True
         elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
             self.game.mouse_down = False
+        elif event.type == pygame.MOUSEWHEEL:
+            if self.game.state == STATE_TITLE:
+                max_off = max(0, len(self.game.leaderboard.entries) - 5)
+                self.lb_scroll_offset = max(0, min(max_off, self.lb_scroll_offset - event.y))
         elif event.type == pygame.KEYDOWN:
+            # Handle Forge Clear Confirmation Dialog keys first
+            if self.game.state == STATE_FORGE and self.confirm_clear_open:
+                if event.key in (pygame.K_y, pygame.K_RETURN, pygame.K_KP_ENTER):
+                    self.game.reset_forge()
+                    self.confirm_clear_open = False
+                elif event.key in (pygame.K_n, pygame.K_ESCAPE, pygame.K_BACKSPACE):
+                    self.confirm_clear_open = False
+                return True
+            if self.game.state == STATE_FORGE and event.key == pygame.K_c:
+                self.confirm_clear_open = True
+                return True
+            if self.game.state == STATE_TITLE:
+                max_off = max(0, len(self.game.leaderboard.entries) - 5)
+                if event.key == pygame.K_UP:
+                    self.lb_scroll_offset = max(0, self.lb_scroll_offset - 1)
+                    return True
+                if event.key == pygame.K_DOWN:
+                    self.lb_scroll_offset = min(max_off, self.lb_scroll_offset + 1)
+                    return True
             if event.key == pygame.K_ESCAPE:
                 return False
             # Toggle Hitbox Debug Overlay with [H] (outside name entry)
@@ -400,7 +425,16 @@ class PygameDoodleBlade:
         # Start button rect: (cx - 180, 524, 360, 54)
         elif cx - 180 <= px <= cx + 180 and 524 <= py <= 578:
             if self._can_ui_click(now):
+                self.lb_scroll_offset = 0
                 g.reset_run()
+        # Leaderboard Scroll Up/Down buttons on right panel (x=770..1232, y=76..644 -> ctrl_y=582)
+        elif 794 <= px <= 886 and 582 <= py <= 618:
+            if self._can_ui_click(now):
+                self.lb_scroll_offset = max(0, self.lb_scroll_offset - 1)
+        elif 1116 <= px <= 1208 and 582 <= py <= 618:
+            if self._can_ui_click(now):
+                max_off = max(0, len(g.leaderboard.entries) - 5)
+                self.lb_scroll_offset = min(max_off, self.lb_scroll_offset + 1)
 
     def _update_end_buttons(self, index_pos, is_pinching, now):
         g = self.game
@@ -416,6 +450,21 @@ class PygameDoodleBlade:
 
     def _update_forge(self, index_pos, is_pinching, now: float):
         g = self.game
+        # If Clear Confirmation Modal is open, only handle Confirm / Cancel buttons!
+        if self.confirm_clear_open:
+            g.prev_finger_pos = None
+            if g.hand_detected and index_pos and (is_pinching or g.mouse_down):
+                px, py = index_pos
+                # Yes button: (430, 382, 195, 52) | Cancel button: (655, 382, 195, 52)
+                if 430 <= px <= 625 and 382 <= py <= 434:
+                    if self._can_ui_click(now):
+                        g.reset_forge()
+                        self.confirm_clear_open = False
+                elif 655 <= px <= 850 and 382 <= py <= 434:
+                    if self._can_ui_click(now):
+                        self.confirm_clear_open = False
+            return
+
         elem_keys = list(ELEMENTS.keys())
         btn_w, btn_h, spacing = 250, 54, 16
         total_btn_w = len(elem_keys) * btn_w + (len(elem_keys) - 1) * spacing
@@ -483,7 +532,8 @@ class PygameDoodleBlade:
             g.prev_finger_pos = None
 
         if is_hover_clear and (is_pinching or g.mouse_down):
-            g.reset_forge()
+            if self._can_ui_click(now):
+                self.confirm_clear_open = True
         elif is_hover_finish and (is_pinching or g.mouse_down):
             if self._can_ui_click(now):
                 g.enter_grip_select()
@@ -732,7 +782,14 @@ class PygameDoodleBlade:
         draw_pixel_button(surf, (cx - 180, 524, 360, 54), "PRESS [SPACE] TO START!", bg_col=(22, 163, 74), border_col=RGB_GOLD, font_size=22)
         draw_text(surf, "[V] กล้อง  •  [M] ปิดเสียง  •  [-/+] ปรับเสียง  •  [F] เต็มจอ  •  [H] Hitbox", (cx, 608), size=14, color=RGB_GRAY, align="center")
 
-        draw_leaderboard_panel(surf, (770, 76, 462, 568), g.leaderboard.get_top(5), elapsed=g.elapsed_time)
+        draw_leaderboard_panel(
+            surf,
+            (770, 76, 462, 568),
+            g.leaderboard.entries,
+            elapsed=g.elapsed_time,
+            scroll_offset=self.lb_scroll_offset,
+            scrollable=True,
+        )
 
         if g.hand_detected and index_pos:
             px, py = int(index_pos[0]), int(index_pos[1])
@@ -797,6 +854,17 @@ class PygameDoodleBlade:
         draw_arcade_panel(surf, (gx, 600, gw, 98), bg_rgba=(18, 22, 38, 232), border_col=RGB_GOLD, corner_col=(230, 57, 70), corner_len=14)
         draw_text(surf, f"[{cur['tag']}] {cur['name_th']}  |  {cur['desc']}", (CANVAS_WIDTH // 2, 628), size=18, color=cur["color_rgb"], align="center")
         draw_text(surf, "จีบนิ้ว = วาด   •   แตะแถบสีเพื่อเปลี่ยนสี   •   [E] ยางลบ   •   [C] ล้าง   •   [SPACE] ไปต่อ", (CANVAS_WIDTH // 2, 668), size=16, color=RGB_GOLD, align="center")
+
+        # Clear Confirmation Modal Popup (prevents accidental wipes!)
+        if self.confirm_clear_open:
+            dim = pygame.Surface((CANVAS_WIDTH, CANVAS_HEIGHT), pygame.SRCALPHA)
+            dim.fill((6, 8, 16, 175))
+            surf.blit(dim, (0, 0))
+            draw_arcade_panel(surf, (390, 240, 500, 230), bg_rgba=(18, 20, 36, 245), border_col=RGB_RED, corner_col=RGB_GOLD)
+            draw_text(surf, "ยืนยันล้างกระดานทั้งหมด?", (640, 294), size=28, color=RGB_GOLD, align="center")
+            draw_text(surf, "เส้นที่วาดไว้ทั้งหมดจะถูกลบออก", (640, 336), size=18, color=RGB_WHITE, align="center")
+            draw_pixel_button(surf, (430, 382, 195, 52), "ใช่ ล้างเลย [Y]", bg_col=(185, 28, 28), border_col=RGB_GOLD, font_size=19)
+            draw_pixel_button(surf, (655, 382, 195, 52), "ยกเลิก [N]", bg_col=(55, 65, 95), border_col=RGB_WHITE, font_size=19)
 
         # 8-Bit Pixel Crosshair / Eraser Cursor
         if g.hand_detected and index_pos:
