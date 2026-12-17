@@ -40,9 +40,11 @@ def run_qa():
         mock_cam[y, :, 1] = min(255, 48 + y // 14)
         mock_cam[y, :, 2] = min(255, 45 + y // 16)
 
-    g.leaderboard.add_entry("SANTA_SLAY", 11420, "S+", "THUNDER", 2, 58.2)
-    g.leaderboard.add_entry("FROST_KING", 9350, "S", "ICE", 2, 74.0)
-    g.leaderboard.add_entry("FIRE_BLADE", 7180, "A", "FIRE", 2, 96.5)
+    g.leaderboard.add_entry("SANTA_SLAY", 21450, "SSS", "THUNDER", 2, 52.0)
+    g.leaderboard.add_entry("FROST_KING", 17820, "S", "ICE", 2, 68.0)
+    g.leaderboard.add_entry("FIRE_BLADE", 14600, "A", "FIRE", 2, 85.0)
+    g.leaderboard.add_entry("TOXIC_ELF", 11200, "B", "TOXIC", 2, 102.0)
+    g.leaderboard.add_entry("SNOW_HERO", 7400, "C", "ICE", 2, 128.0)
 
     dt = 1.0 / 30.0
     telemetry = {"renderer": "pygame-ce", "states_visited": [], "screenshots": [], "errors": []}
@@ -116,12 +118,14 @@ def run_qa():
     surf = tick(8)
     save_shot("06_battle_stage2.png", surf)
 
-    # 6. VICTORY (Name entry + Submit)
+    # 6. VICTORY (SSS Rainbow Rank!)
     g.boss.shield_active = False
     g.boss.hp = 0
-    g.total_damage_dealt = 5600
-    g.max_combo = 18
-    g.battle_time = 64.0
+    g.difficulty = "HARDCORE"
+    g.total_damage_dealt = 6200
+    g.bonus_score = 1500
+    g.max_combo = 22
+    g.battle_time = 54.0
     surf = tick(2)
     assert g.state == STATE_VICTORY
     for ch in "AMMEOW":
@@ -133,6 +137,23 @@ def run_qa():
     telemetry["victory_rank"] = g.final_score_info["rank"]
     telemetry["victory_score"] = g.final_score_info["total"]
     telemetry["submitted_position"] = g.last_submitted_pos
+
+    # 7. Outside TOP 5 test (#7 rank D shown below Top 5 divider!)
+    g.handle_key(ord(" "))
+    g.difficulty = "NORMAL"
+    g.activate_weapon_and_stats()
+    g.state = STATE_BATTLE
+    g.total_damage_dealt = 2200
+    g.max_combo = 4
+    g.player_hp = 0
+    surf = tick(2)
+    assert g.state == STATE_GAMEOVER
+    for ch in "NEWBIE":
+        g.handle_key(ord(ch))
+    g.handle_key(13)
+    surf = tick(2)
+    save_shot("08_outside_top5.png", surf)
+    telemetry["outside_top5_pos"] = g.last_submitted_pos
 
     with open(os.path.join(out_dir, "telemetry.json"), "w", encoding="utf-8") as f:
         json.dump(telemetry, f, ensure_ascii=False, indent=2)

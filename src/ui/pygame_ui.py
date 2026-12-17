@@ -9,6 +9,7 @@ from src.config import (
     RGB_CYAN,
     RGB_GREEN,
     RGB_ORANGE,
+    RGB_PURPLE,
     RGB_GRAY,
 )
 
@@ -21,12 +22,22 @@ THAI_FONT_CANDIDATES = [
 THAI_FONT_PATH = next((f for f in THAI_FONT_CANDIDATES if os.path.exists(f)), None)
 
 RANK_COLORS = {
-    "S+": RGB_GOLD,
-    "S": RGB_YELLOW,
-    "A": RGB_CYAN,
-    "B": RGB_GREEN,
-    "C": RGB_ORANGE,
+    "SSS": RGB_GOLD,   # Rendered with per-character rainbow via draw_rainbow_text!
+    "S": RGB_GOLD,     # ทอง
+    "A": RGB_PURPLE,   # ม่วง
+    "B": RGB_CYAN,     # ฟ้า
+    "C": RGB_GREEN,    # เขียว
+    "D": RGB_GRAY,     # เทา
 }
+
+RAINBOW_PALETTE = [
+    (255, 70, 85),    # Red
+    (255, 165, 45),   # Orange
+    (255, 235, 55),   # Yellow
+    (80, 245, 115),   # Green
+    (85, 225, 255),   # Cyan
+    (215, 115, 255),  # Purple
+]
 
 _font_cache = {}
 
@@ -150,40 +161,79 @@ def format_mmss(sec: float) -> str:
     return f"{s // 60:02d}:{s % 60:02d}"
 
 
-def draw_leaderboard_panel(surface, rect_tuple, entries, highlight_entry=None):
+def draw_rainbow_text(surface, text, pos, size=22, align="center", elapsed=0.0, shadow=True):
+    """Crisp 8-bit per-character animated rainbow text (for SSS rank!)."""
+    font = get_pg_font(size)
+    s = str(text)
+    full_w, full_h = font.size(s)
+    dummy = pygame.Rect(0, 0, full_w, full_h)
+    setattr(dummy, align, (int(pos[0]), int(pos[1])))
+    cur_x = dummy.x
+    shift = int(elapsed * 8.0)
+    for idx, ch in enumerate(s):
+        col = RAINBOW_PALETTE[(idx + shift) % len(RAINBOW_PALETTE)]
+        ch_surf = font.render(ch, False, col)
+        if shadow:
+            sh = font.render(ch, False, (8, 6, 14))
+            surface.blit(sh, (cur_x + 2, dummy.y + 2))
+        surface.blit(ch_surf, (cur_x, dummy.y))
+        cur_x += ch_surf.get_width()
+    return dummy
+
+
+def draw_rank_badge_text(surface, text, rank_str, pos, size=22, align="center", elapsed=0.0):
+    if rank_str == "SSS":
+        return draw_rainbow_text(surface, text, pos, size=size, align=align, elapsed=elapsed)
+    return draw_text(surface, text, pos, size=size, color=RANK_COLORS.get(rank_str, RGB_GRAY), align=align)
+
+
+def draw_leaderboard_panel(surface, rect_tuple, entries, highlight_entry=None, highlight_pos=None, elapsed=0.0):
     x, y, w, h = rect_tuple
     cx = x + w // 2
-    draw_text(surface, "TOP 5 HIGH SCORES", (cx, y + 36), size=25, color=RGB_GOLD, align="center")
-    draw_text(surface, "สถิติคะแนนสูงสุดประจำบูธ", (cx, y + 66), size=16, color=RGB_CYAN, align="center")
+    draw_text(surface, "TOP 5 HIGH SCORES", (cx, y + 32), size=24, color=RGB_GOLD, align="center")
+    draw_text(surface, "สถิติคะแนนสูงสุดประจำบูธ", (cx, y + 60), size=15, color=RGB_CYAN, align="center")
 
     if not entries:
         draw_text(surface, "NO SCORES YET", (cx, y + h // 2 - 14), size=22, color=RGB_GRAY, align="center")
         draw_text(surface, "มาเป็นคนแรกที่ทำลายสถิติ!", (cx, y + h // 2 + 22), size=17, color=RGB_WHITE, align="center")
         return
 
-    hy = y + 100
-    draw_text(surface, "RANK", (x + 26, hy), size=14, color=RGB_GRAY)
-    draw_text(surface, "PLAYER", (x + 112, hy), size=14, color=RGB_GRAY)
-    draw_text(surface, "SCORE", (x + w - 26, hy), size=14, color=RGB_GRAY, align="topright")
+    hy = y + 86
+    draw_text(surface, "RANK", (x + 26, hy), size=13, color=RGB_GRAY)
+    draw_text(surface, "PLAYER", (x + 122, hy), size=13, color=RGB_GRAY)
+    draw_text(surface, "SCORE", (x + w - 26, hy), size=13, color=RGB_GRAY, align="topright")
 
-    for idx, entry in enumerate(entries[:5]):
-        ry = y + 130 + idx * 74
-        is_me = highlight_entry is not None and entry is highlight_entry
-        row_bg = (18, 86, 42, 200) if is_me else (10, 12, 24, 215)
-        row_border = (74, 222, 128) if is_me else ((255, 209, 102) if idx == 0 else (58, 68, 98))
+    show_extra = bool(highlight_entry is not None and highlight_pos is not None and highlight_pos > 5)
+    row_h = 56 if show_extra else 62
+    row_step = 64 if show_extra else 74
 
-        row_surf = pygame.Surface((w - 40, 62), pygame.SRCALPHA)
+    def render_row(ry, pos_num, entry, is_me):
+        row_bg = (18, 86, 42, 210) if is_me else (10, 12, 24, 215)
+        row_border = (74, 222, 128) if is_me else ((255, 209, 102) if pos_num == 1 else (58, 68, 98))
+
+        row_surf = pygame.Surface((w - 40, row_h), pygame.SRCALPHA)
         row_surf.fill(row_bg)
         surface.blit(row_surf, (x + 20, ry))
-        pygame.draw.rect(surface, row_border, (x + 20, ry, w - 40, 62), width=3)
+        pygame.draw.rect(surface, row_border, (x + 20, ry, w - 40, row_h), width=3)
 
-        row_col = RGB_GREEN if is_me else (RGB_GOLD if idx == 0 else RGB_WHITE)
-        r_str = entry.get("rank", "C")
-        r_col = RANK_COLORS.get(r_str, RGB_WHITE)
+        row_col = RGB_GREEN if is_me else (RGB_GOLD if pos_num == 1 else RGB_WHITE)
+        r_str = entry.get("rank", "D")
+        mid_y = ry + row_h // 2
 
-        draw_text(surface, f"#{idx + 1}", (x + 34, ry + 31), size=21, color=row_col, align="midleft")
-        draw_text(surface, f"[{r_str}]", (x + 76, ry + 31), size=17, color=r_col, align="midleft")
-        draw_text(surface, entry.get("name", "PLAYER"), (x + 132, ry + 20), size=19, color=row_col, align="midleft")
+        draw_text(surface, f"#{pos_num}", (x + 32, mid_y), size=19, color=row_col, align="midleft")
+        draw_rank_badge_text(surface, f"[{r_str}]", r_str, (x + 74, mid_y), size=16, align="midleft", elapsed=elapsed)
+        draw_text(surface, entry.get("name", "PLAYER"), (x + 136, ry + row_h // 3), size=18, color=row_col, align="midleft")
         sub = f"{entry.get('element', '')}  •  {format_mmss(entry.get('time_sec', 0))}"
-        draw_text(surface, sub, (x + 132, ry + 45), size=13, color=RGB_GRAY, align="midleft")
-        draw_text(surface, f"{int(entry.get('score', 0)):,}", (x + w - 34, ry + 31), size=21, color=row_col, align="midright")
+        draw_text(surface, sub, (x + 136, ry + row_h - 14), size=12, color=RGB_GRAY, align="midleft")
+        draw_text(surface, f"{int(entry.get('score', 0)):,}", (x + w - 32, mid_y), size=19, color=row_col, align="midright")
+
+    for idx, entry in enumerate(entries[:5]):
+        ry = y + 112 + idx * row_step
+        is_me = highlight_entry is not None and entry is highlight_entry
+        render_row(ry, idx + 1, entry, is_me)
+
+    # If player did NOT make Top 5, show their own rank & score below a divider!
+    if show_extra:
+        div_y = y + 112 + 5 * row_step + 4
+        draw_text(surface, "• • •  อันดับของคุณ (YOUR RANK)  • • •", (cx, div_y + 6), size=13, color=RGB_GREEN, align="center")
+        render_row(div_y + 22, highlight_pos, highlight_entry, True)

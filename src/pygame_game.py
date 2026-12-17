@@ -45,6 +45,7 @@ from src.tracking.base import TrackingFrame
 from src.ui.pygame_ui import (
     RANK_COLORS,
     draw_text,
+    draw_rank_badge_text,
     draw_arcade_panel,
     draw_pixel_button,
     draw_bar,
@@ -635,7 +636,7 @@ class PygameDoodleBlade:
         draw_pixel_button(surf, (cx - 180, 524, 360, 54), "PRESS [SPACE] TO START!", bg_col=(22, 163, 74), border_col=RGB_GOLD, font_size=22)
         draw_text(surf, "[V] กล้อง  •  [M] ปิดเสียง  •  [-/+] ปรับเสียง  •  [F] เต็มจอ  •  [H] Hitbox", (cx, 608), size=14, color=RGB_GRAY, align="center")
 
-        draw_leaderboard_panel(surf, (770, 76, 462, 568), g.leaderboard.get_top(5))
+        draw_leaderboard_panel(surf, (770, 76, 462, 568), g.leaderboard.get_top(5), elapsed=g.elapsed_time)
 
         if g.hand_detected and index_pos:
             px, py = int(index_pos[0]), int(index_pos[1])
@@ -951,7 +952,7 @@ class PygameDoodleBlade:
         cx = 48 + 336
         draw_text(surf, "MERRY VICTORY!" if is_win else "GAME OVER", (cx, 134), size=40, color=RGB_GOLD if is_win else RGB_RED, align="center")
         r_str = info["rank"]
-        draw_text(surf, f"RANK  {r_str}", (cx, 206), size=48, color=RANK_COLORS.get(r_str, RGB_WHITE), align="center")
+        draw_rank_badge_text(surf, f"RANK  {r_str}", r_str, (cx, 206), size=48, align="center", elapsed=g.elapsed_time)
         draw_text(surf, f"SCORE  {info['total']:,}", (cx, 272), size=30, color=RGB_WHITE, align="center")
 
         stats = f"เวลา {format_mmss(g.battle_time)}   •   Max Combo x{g.max_combo}   •   ดาเมจ {g.total_damage_dealt:,}"
@@ -974,4 +975,11 @@ class PygameDoodleBlade:
             draw_text(surf, f"บันทึกสถิติแล้ว! อันดับที่ #{g.last_submitted_pos}", (cx, 472), size=24, color=RGB_GREEN, align="center")
             draw_pixel_button(surf, (cx - 180, 524, 360, 54), "PRESS [SPACE] PLAY AGAIN", bg_col=(22, 163, 74), border_col=RGB_GOLD, font_size=22)
 
-        draw_leaderboard_panel(surf, (744, 76, 488, 568), g.leaderboard.get_top(5), highlight_entry=g.last_submitted_entry)
+        draw_leaderboard_panel(
+            surf,
+            (744, 76, 488, 568),
+            g.leaderboard.get_top(5),
+            highlight_entry=g.last_submitted_entry,
+            highlight_pos=g.last_submitted_pos,
+            elapsed=g.elapsed_time,
+        )

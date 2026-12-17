@@ -5,7 +5,8 @@
     "FORGE",
     "AWAKEN",
     "BATTLE",
-    "VICTORY"
+    "VICTORY",
+    "GAMEOVER"
   ],
   "screenshots": [
     "01_title.png",
@@ -14,10 +15,12 @@
     "04_battle_stage1.png",
     "05_hitbox_debug.png",
     "06_battle_stage2.png",
-    "07b_victory_submitted.png"
+    "07b_victory_submitted.png",
+    "08_outside_top5.png"
   ],
   "errors": [],
-  "victory_rank": "S+",
-  "victory_score": 14759,
-  "submitted_position": 1
+  "victory_rank": "SSS",
+  "victory_score": 25484,
+  "submitted_position": 1,
+  "outside_top5_pos": 7
 }

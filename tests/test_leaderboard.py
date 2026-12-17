@@ -6,26 +6,28 @@ import tempfile
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from src.leaderboard import LeaderboardManager, calculate_arcade_score
+from src.leaderboard import LeaderboardManager, calculate_arcade_score, calculate_rank
 from src.game import DoodleBladeGame
 from src.config import STATE_VICTORY, STATE_FORGE
 
 
 def test_arcade_score_and_ranks():
-    s_plus = calculate_arcade_score(
-        total_damage=5600, max_combo=20, clear_time_sec=50.0,
-        player_hp=100, player_max_hp=100, victory=True, stage_reached=2,
-    )
-    assert s_plus["rank"] == "S+"
-    assert s_plus["total"] >= 11000
+    assert calculate_rank(21500) == "SSS"
+    assert calculate_rank(20000) == "SSS"
+    assert calculate_rank(17500) == "S"
+    assert calculate_rank(14000) == "A"
+    assert calculate_rank(10000) == "B"
+    assert calculate_rank(5000) == "C"
+    assert calculate_rank(4999) == "D"
+    assert calculate_rank(0) == "D"
 
-    c_loss = calculate_arcade_score(
+    d_loss = calculate_arcade_score(
         total_damage=800, max_combo=2, clear_time_sec=25.0,
         player_hp=0, player_max_hp=100, victory=False, stage_reached=1,
     )
-    assert c_loss["rank"] == "C"
-    assert c_loss["speed_pts"] == 0
-    assert c_loss["hp_pts"] == 0
+    assert d_loss["rank"] == "D"
+    assert d_loss["speed_pts"] == 0
+    assert d_loss["hp_pts"] == 0
 
 
 def test_leaderboard_persistence_and_sorting():

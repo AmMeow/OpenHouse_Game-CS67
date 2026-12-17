@@ -48,20 +48,22 @@ def calculate_arcade_score(
     }
 
 
-def calculate_rank(score: int, victory: bool) -> str:
-    if victory and score >= 11000:
-        return "S+"
-    if victory and score >= 8500:
+def calculate_rank(score: int, victory: bool = True) -> str:
+    if score >= 20000:
+        return "SSS"
+    if score >= 17000:
         return "S"
-    if score >= 6500:
+    if score >= 14000:
         return "A"
-    if score >= 3500:
+    if score >= 10000:
         return "B"
-    return "C"
+    if score >= 5000:
+        return "C"
+    return "D"
 
 
 class LeaderboardManager:
-    def __init__(self, path: str = DEFAULT_SCORES_PATH, max_entries: int = 20):
+    def __init__(self, path: str = DEFAULT_SCORES_PATH, max_entries: int = 200):
         self.path = path
         self.max_entries = max_entries
         self.entries: List[Dict[str, Any]] = []
