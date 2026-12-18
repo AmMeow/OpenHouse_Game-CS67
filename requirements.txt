@@ -3,8 +3,3 @@ mediapipe==0.10.20
 numpy
 pillow
 pygame-ce
-sounddevice
-pytest
-# Optional upgrade for Half-Body / GPU tracking:
-# rtmlib
-# onnxruntime

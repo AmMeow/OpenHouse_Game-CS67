@@ -18,7 +18,7 @@ Thumbs.db
 data/scores.json
 data/gallery/
 
-# Automated QA Outputs (keep qa_runs/QA_MEMORY.md tracked!)
-qa_runs/*/screenshots/
-qa_runs/*/qa_scores.json
-qa_runs/*/telemetry.json
+# Local AI Agent Skills & Automated QA Runs (not needed to run the game)
+.agents/
+AGENTS.md
+qa_runs/
